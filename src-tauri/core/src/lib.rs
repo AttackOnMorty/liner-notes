@@ -2,6 +2,8 @@
 
 pub mod auth;
 pub mod broadcaster;
+pub mod chat;
+pub mod engine;
 pub mod errors;
 pub mod glue;
 pub mod keys;
@@ -11,5 +13,7 @@ pub mod queue;
 pub mod research;
 pub mod secrets;
 pub mod store;
+#[cfg(test)]
+pub(crate) mod test_support;
 pub mod tts;
 pub mod types;
