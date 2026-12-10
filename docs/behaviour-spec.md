@@ -37,7 +37,7 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 - **POLL-10** Permission error (message contains `-1743` or, case-insensitive, `not authorized`) → `lastBridgeError = "Allow Liner Notes to read Spotify: System Settings → Privacy & Security → Automation → Liner Notes."` and state `{running:true, stopped, volume:80, pos:0, track:null}`, not transient. Any successful read clears `lastBridgeError` (`SB:444-456`, `SB:476`, `SB:489`).
   Test: `core/src/player/spotify_mac.rs::permission_errors_become_the_bridge_error`; `core/src/engine/tests.rs::snapshots_emit_only_on_real_changes_never_on_position`
 - **POLL-11** Every player request times out after 6000 ms (counts as a transient error) (`SB:341-345`).
-  Test: manual: needs real Apple Events (the 6 s request timeout lives in core/src/player/spotify_mac.rs; tests never send Apple Events)
+  Test: `core/src/player/spotify_mac.rs::apple_events_give_up_after_six_seconds` (the value passed to every Apple Event; the live behaviour needs real Spotify: `reads_real_spotify`, ignored by default)
 - **POLL-12** After a poll, a snapshot is emitted only if `running`, `playerState`, `track.id` or `lastBridgeError` changed; position-only changes never emit (`RE:322-331`, `RE:439-441`).
   Test: `core/src/engine/tests.rs::snapshots_emit_only_on_real_changes_never_on_position`; `core/src/engine/tests.rs::track_identity_is_the_track_key_not_the_spotify_id`
 - **POLL-13** Each non-transient poll records `lastSpotifyPollAtMs` = now; it dates the known state handed to ducking (DUCK-21) (`RE:317-320`).
@@ -223,7 +223,7 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 
 ### Model selection
 - **RES-01** Env `SIDEBAND_MODEL`, if set, is the model (`RP:65`).
-  Test: none yet: LINER_NOTES_MODEL (renamed from SIDEBAND_MODEL) is read in core/src/llm.rs, but setting process env from parallel tests is racy
+  Test: `core/src/llm.rs::env_model_overrides_only_when_set` (the variable is now `LINER_NOTES_MODEL`, renamed from `SIDEBAND_MODEL`)
 - **RES-02** Model cache keyed by first 12 hex of sha256(bearer token), valid 30 min (`RP:67-74`).
   Test: `core/src/llm.rs::resolves_model_from_models_endpoint_and_caches_per_token`
 - **RES-03** `GET https://api.openai.com/v1/models`, bearer, 6000 ms timeout. `models[]` form: candidates = entries with slug and `visibility == "list"` (else all); pick first slug containing `sol` with `web_search_tool_type`, else first with `web_search_tool_type`, else first (`RP:76-106`).
@@ -367,7 +367,7 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 - **STO-01** Files: `<dataDir>/sideband.sqlite` and `<dataDir>/audio/` (created on start) (`IX:23-26`, `TS:59`).
   Test: `core/src/store.rs::store_restricts_file_permissions` (the audio folder is used by every TTS and engine test)
 - **STO-02** Pragmas: `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `temp_store=MEMORY`, `cache_size=-8000` (`DB:108-112`).
-  Test: none yet: the pragmas are set in Store::open but not asserted
+  Test: `core/src/store.rs::store_opens_with_the_v19_pragmas`
 - **STO-03** `settings(key TEXT PK, value TEXT NOT NULL)` (`DB:119-122`).
   Test: covered indirectly: every store test runs against the created schema, e.g. `core/src/store.rs::store_persists_settings_default_voice_and_tokens`
 - **STO-04** `oauth_tokens(provider TEXT PK, access_token TEXT NOT NULL, refresh_token, expires_at INTEGER (epoch ms), client_id, email, raw_json, updated_at TEXT NOT NULL)` (`DB:124-133`).
@@ -381,7 +381,7 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 - **STO-08** Broadcast upsert on `id` changes only `voice_id, audio_url, audio_duration_sec, script` (`DB:210-221`).
   Test: `core/src/store.rs::store_recent_broadcasts_dedupe_per_track`
 - **STO-09** Reading a broadcast: bad `track_json` → `{id: track_key, name:"Unknown track", artist:"Unknown artist", album:"", durationSec:0}`; bad facts → `[]`; `audio_duration_sec` 0/null → undefined; `voiceSpeed` never loaded (`DB:455-481`).
-  Test: none yet for the corrupt-row fallbacks; voiceSpeed never loaded: `core/src/store.rs::store_recent_broadcasts_dedupe_per_track`
+  Test: `core/src/store.rs::store_reads_corrupt_broadcast_rows_with_fallbacks`
 - **STO-10** Latest note for a track = `ORDER BY created_at DESC LIMIT 1` (ISO string order) (`DB:222-224`).
   Test: `core/src/store.rs::store_recent_broadcasts_dedupe_per_track`; `core/src/engine/tests.rs::boot_shows_the_newest_stored_story`
 - **STO-11** Recent notes: newest note per `track_key`, newest first, limit 20 in the full snapshot (`DB:241-250`, `RE:152`).
@@ -521,7 +521,7 @@ Each HTTP route becomes a Tauri command; the SSE stream becomes an event. Inputs
 - **API-10** `POST /api/voice/preview {voiceId?, speed?}` → `{ok:true, voiceId, audioUrl, durationSec}` or `{ok:false, error}` (503) (TTS-16). The UI plays `audioUrl`, so the Rust side must give the UI a playable URL/bytes for files in the audio dir (`web/src/api.ts:139-155`).
   Test: `core/src/app/tests.rs::voice_preview_plays_without_ducking_or_says_the_key_is_missing` (the Rust side plays the preview itself and returns {durationSec}, so the UI needs no audio URL)
 - **API-11** `POST /api/open-url {url}` → `{ok:true, openedExternally}`; only `http(s)://` (case-insensitive) else `Only http(s) URLs are allowed` (400). Already exists as Tauri command `open_external_url` (`IX:616-627`, `src-tauri/src/lib.rs:21-34`).
-  Test: not in core: stays the Tauri command open_external_url (src-tauri/src/lib.rs)
+  Test: `src-tauri/src/lib.rs::only_http_urls_are_opened` (the Tauri command `open_external_url`; it returns nothing on success)
 - **API-12** `POST /api/chat {question}` → `ChatMessage` (assistant) (CHAT-01..08) (`IX:629-644`).
   Test: `core/src/app/tests.rs::ask_needs_a_story_then_a_question_and_emits_after_answering`
 - **API-13** `POST /oauth/chatgpt/start` → `{authUrl, callbackUrl, openedExternally}` (AUTH-07) (`IX:647-660`).
@@ -559,7 +559,7 @@ Each HTTP route becomes a Tauri command; the SSE stream becomes an event. Inputs
 - **SEC-01** Data dir mode 0700, database file 0600 (best effort) (`IX:306-316`, `IX:324-335`).
   Test: `core/src/store.rs::store_restricts_file_permissions`
 - **SEC-02** Only `http://`/`https://` URLs are opened externally (`IX:618`, `src-tauri/src/lib.rs:23-25`).
-  Test: not in core: the Tauri command open_external_url checks it (src-tauri/src/lib.rs)
+  Test: `src-tauri/src/lib.rs::only_http_urls_are_opened`
 - **SEC-03** Audio file access: percent-decode, take the base name only, reject empty/`.`/`..`, serve only from the audio dir; missing or empty file = not found (`IX:787-803`, `IX:251-263`).
   Test: `core/src/glue.rs::audio_urls_resolve_inside_the_audio_folder_only`
 - **SEC-04** OAuth: PKCE S256, single-use state checked on callback (AUTH-02/06/23); the temporary loopback listener binds `127.0.0.1` only (`IX:21`).

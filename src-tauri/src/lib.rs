@@ -21,8 +21,14 @@ struct Core(Arc<AppCore>);
 
 type CmdResult<T> = Result<T, String>;
 
+/// Only web pages are opened, never files or other apps' URL schemes.
+fn is_web_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://")
+}
+
 fn open_in_browser(url: &str) -> CmdResult<()> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    if !is_web_url(url) {
         return Err("Only http(s) URLs are allowed".into());
     }
     let url = url.to_string();
@@ -288,3 +294,19 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    // API-11, SEC-02
+    #[test]
+    fn only_http_urls_are_opened() {
+        assert!(super::is_web_url("https://open.spotify.com/track/1"));
+        assert!(super::is_web_url("HTTP://example.com"));
+        assert!(!super::is_web_url("file:///etc/passwd"));
+        assert!(!super::is_web_url("spotify:track:1"));
+        assert_eq!(
+            super::open_in_browser("javascript:alert(1)").unwrap_err(),
+            "Only http(s) URLs are allowed"
+        );
+    }
+}

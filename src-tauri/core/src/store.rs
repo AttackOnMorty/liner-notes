@@ -1128,6 +1128,55 @@ mod tests {
     }
 
     // Port of "deduplicates refreshed broadcasts for the same track in recent history".
+    // STO-02
+    #[test]
+    fn store_opens_with_the_v19_pragmas() {
+        let (_dir, db, _) = open_temp();
+        let conn = db.conn.lock().unwrap();
+        let pragma = |name: &str| -> String {
+            conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, rusqlite::types::Value>(0))
+                .map(|v| match v {
+                    rusqlite::types::Value::Integer(i) => i.to_string(),
+                    rusqlite::types::Value::Text(t) => t,
+                    other => format!("{other:?}"),
+                })
+                .unwrap()
+        };
+        assert_eq!(pragma("journal_mode"), "wal");
+        assert_eq!(pragma("synchronous"), "1"); // NORMAL
+        assert_eq!(pragma("foreign_keys"), "1");
+        assert_eq!(pragma("temp_store"), "2"); // MEMORY
+        assert_eq!(pragma("cache_size"), "-8000");
+    }
+
+    // STO-09
+    #[test]
+    fn store_reads_corrupt_broadcast_rows_with_fallbacks() {
+        let (_dir, db, _) = open_temp();
+        let mut saved = note("note-bad", "Burial", "Archangel", "2026-12-07T01:00:00.000Z");
+        saved.voice_speed = Some(1.3);
+        saved.audio_duration_sec = Some(12.0);
+        db.save_broadcast(&saved).unwrap();
+        db.conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE broadcasts SET track_json = 'not json', facts_json = '{', audio_duration_sec = 0 WHERE id = 'note-bad'",
+                [],
+            )
+            .unwrap();
+
+        let read = db.get_broadcast_by_id("note-bad").unwrap().unwrap();
+        assert_eq!(read.track.id, saved.track_key);
+        assert_eq!(read.track.name, "Unknown track");
+        assert_eq!(read.track.artist, "Unknown artist");
+        assert_eq!(read.track.album, "");
+        assert_eq!(read.track.duration_sec, 0.0);
+        assert!(read.verified_facts.is_empty());
+        assert_eq!(read.audio_duration_sec, None, "0 reads as no duration");
+        assert_eq!(read.voice_speed, None, "voiceSpeed is never loaded");
+    }
+
     #[test]
     fn store_recent_broadcasts_dedupe_per_track() {
         let (_dir, db, _) = open_temp();

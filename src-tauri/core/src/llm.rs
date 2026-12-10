@@ -109,6 +109,11 @@ pub struct OpenAiClient {
     cached_model: Mutex<Option<CachedModel>>,
 }
 
+/// The model named in `LINER_NOTES_MODEL`, if it is set and not empty.
+fn model_override(env_value: Option<String>) -> Option<String> {
+    env_value.filter(|m| !m.is_empty())
+}
+
 impl Default for OpenAiClient {
     fn default() -> Self {
         Self::new()
@@ -120,9 +125,7 @@ impl OpenAiClient {
     /// model discovery, as in v19.
     pub fn new() -> Self {
         let mut client = Self::with_base_url(OPENAI_API_BASE);
-        client.model_override = std::env::var("LINER_NOTES_MODEL")
-            .ok()
-            .filter(|m| !m.is_empty());
+        client.model_override = model_override(std::env::var("LINER_NOTES_MODEL").ok());
         client
     }
 
@@ -477,6 +480,14 @@ impl SseCollector {
 
 #[cfg(test)]
 mod tests {
+    // RES-01
+    #[test]
+    fn env_model_overrides_only_when_set() {
+        assert_eq!(super::model_override(Some("gpt-5.5".into())).as_deref(), Some("gpt-5.5"));
+        assert_eq!(super::model_override(Some(String::new())), None);
+        assert_eq!(super::model_override(None), None);
+    }
+
     use super::*;
     use std::sync::Arc;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

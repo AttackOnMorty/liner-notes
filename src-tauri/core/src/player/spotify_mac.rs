@@ -453,6 +453,12 @@ fn property_specifier(
 mod tests {
     use super::*;
 
+    // POLL-11: the timeout handed to every Apple Event sent to Spotify.
+    #[test]
+    fn apple_events_give_up_after_six_seconds() {
+        assert_eq!(APPLE_EVENT_TIMEOUT_SECS, 6.0);
+    }
+
     /// Builds descriptors only; nothing is sent to any app.
     #[test]
     fn builds_nested_property_specifiers() {
