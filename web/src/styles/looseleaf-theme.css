@@ -962,6 +962,86 @@
   margin-top: var(--ll-space-1);
 }
 
+/* First-run setup guide: a page of the card, like Settings, with a fixed footer */
+.ll-onboard {
+  gap: var(--ll-space-6);
+}
+.ll-onboard-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ll-space-5);
+}
+.ll-onboard-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ll-space-6);
+  padding: 0 var(--ll-space-1) var(--ll-space-2) 0;
+}
+.ll-onboard-body .ll-onboarding-lede {
+  margin-top: 0;
+}
+.ll-onboard-foot {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ll-space-5);
+}
+/* The sample story: a small index card in the card's own style */
+.ll-onboard-demo {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ll-space-5);
+  padding: var(--ll-space-5) var(--ll-space-6);
+  border-radius: 8px 11px 9px 10px;
+  background: var(--ll-card);
+  border: 1.5px solid var(--ll-ink);
+  box-shadow: 2px 2px 0 rgba(42, 36, 32, 0.78);
+}
+.ll-onboard-demo .ll-cover {
+  width: 42px;
+  height: 42px;
+}
+.ll-onboard-demo .ll-track-title {
+  font-size: 19px;
+}
+.ll-onboard-demo .ll-story-text {
+  font-size: 16px;
+  line-height: 1.5;
+}
+.ll-onboard-sources {
+  margin-top: var(--ll-space-4);
+}
+.ll-onboard-action {
+  align-self: flex-start;
+}
+.ll-onboard-ok {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ll-green);
+}
+.ll-onboard-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ll-space-4);
+  margin-top: var(--ll-space-2);
+}
+.ll-onboard-track {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ll-seg-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .ll-waiting {
   flex: 1;
   display: flex;

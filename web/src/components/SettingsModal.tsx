@@ -16,19 +16,17 @@ import { useTimedPlayback } from "../usePlayback";
 
 interface SettingsModalProps {
   settings: AppSettings;
-  initialOpenSpotifySetup?: boolean;
   onClose: () => void;
+  onOpenSetupGuide: () => void;
 }
 
 
 export function SettingsModal({
   settings,
-  initialOpenSpotifySetup = false,
   onClose,
+  onOpenSetupGuide,
 }: SettingsModalProps) {
-  const [spotifyExpanded, setSpotifyExpanded] = useState(
-    initialOpenSpotifySetup && !settings.spotifyQueueConnected
-  );
+  const [spotifyExpanded, setSpotifyExpanded] = useState(false);
   const [spotifyClientId, setSpotifyClientId] = useState(
     settings.spotifyClientId ?? ""
   );
@@ -291,6 +289,16 @@ export function SettingsModal({
             </div>
           </div>
         )}
+
+        <div className="settings-row">
+          <div className="ll-settings-item">
+            <strong>Setup guide</strong>
+            <span className="ll-hint">Sample story and step-by-step setup</span>
+          </div>
+          <button className="ll-seg-btn" onClick={onOpenSetupGuide}>
+            Open
+          </button>
+        </div>
       </div>
 
       {statusMsg && <div className="ll-hint ll-settings-status">{statusMsg}</div>}
