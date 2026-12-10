@@ -207,6 +207,17 @@ async fn the_demo_needs_its_bundled_files() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_shipped_demo_story_loads_and_plays() {
+    let shipped = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../resources");
+    let a = app_with(Options::default(), Some(shipped.clone()));
+    let note = a.core.get_demo_note().await.unwrap();
+    assert!(note.verified_facts.iter().all(|f| f.source_url.as_deref().is_some_and(|u| u.starts_with("https://"))));
+    assert!(note.audio_duration_sec.is_some());
+    a.core.play_demo().await.unwrap();
+    assert_eq!(a.h.audio.plays(), vec![shipped.join(DEMO_AUDIO_FILE)]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn sign_ins_return_the_browser_url() {
     let a = app();
     assert_eq!(

@@ -1,0 +1,45 @@
+{
+  "id": "demo-lyin-eyes",
+  "trackKey": "eagles::lyin' eyes",
+  "track": {
+    "id": "5lQKRR3MdJLtAwNBiT8Cq0",
+    "name": "Lyin' Eyes - 2013 Remaster",
+    "artist": "Eagles",
+    "album": "One of These Nights (2013 Remaster)",
+    "artworkUrl": "https://i.scdn.co/image/ab67616d0000b2735d0a8e54aba5181c79593b94",
+    "spotifyUrl": "spotify:track:5lQKRR3MdJLtAwNBiT8Cq0",
+    "durationSec": 382,
+    "year": 1975
+  },
+  "tier": "A",
+  "hookDimension": "From Quip to Character",
+  "script": "Glenn Frey spotted a young woman with a much older man at Dan Tana's, and somebody made a crack about her eyes. Frey and Don Henley gave the wisecrack a lonelier turn in the Eagles' “Lyin' Eyes”: the woman married for security and slips away to see someone else.",
+  "highlightPhrase": "married for security and slips away to see someone else",
+  "verifiedFacts": [
+    {
+      "claim": "The Eagles' “Lyin' Eyes” grew out of a wisecrack at Dan Tana's after Glenn Frey noticed a young woman with a much older man.",
+      "category": "sense_of_place",
+      "sourceLabel": "Taste of Country",
+      "sourceUrl": "https://tasteofcountry.com/the-eagles-lyin-eyes-country-hit/",
+      "confidence": "high"
+    },
+    {
+      "claim": "Glenn Frey and Don Henley turned the encounter into the Eagles' “Lyin' Eyes,” a story about a lonely young woman who marries an older man for security and has an affair.",
+      "category": "listening_cue",
+      "sourceLabel": "Taste of Country",
+      "sourceUrl": "https://tasteofcountry.com/the-eagles-lyin-eyes-country-hit/",
+      "confidence": "high"
+    }
+  ],
+  "voiceId": "fish_adrian",
+  "voiceSpeed": 1.0,
+  "audioUrl": "demo/demo-note.mp3",
+  "audioDurationSec": 18.1,
+  "accentPalette": [
+    "#2d3861",
+    "#1f4752",
+    "#3a2540"
+  ],
+  "createdAt": "2026-12-10T05:01:27.333Z",
+  "sourceMode": "live_research"
+}
