@@ -19,7 +19,7 @@ use liner_notes_core::{
     llm::{OpenAiClient, OpenAiCredentials},
     research::{PrepareMode, PrepareOptions, ResearchPipeline},
     secrets::{MemorySecretStore, SecretStore},
-    store::{migrate_legacy, Store},
+    store::{migrate_legacy, Store, DB_FILE_NAME},
     tts::{cache_filename, spoken_text, FishTts, Tts},
     types::VoiceId,
 };
@@ -38,7 +38,11 @@ async fn main() -> anyhow::Result<()> {
 
     // 2. Audio cache compatibility
     let (mut voiced, mut found) = (0, 0);
-    for note in store.list_recent_broadcasts(1000)? {
+    let ids: Vec<String> = rusqlite::Connection::open(scratch.join(DB_FILE_NAME))?
+        .prepare("SELECT id FROM broadcasts")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for note in ids.iter().filter_map(|id| store.get_broadcast_by_id(id).ok().flatten()) {
         let Some(url) = &note.audio_url else { continue };
         voiced += 1;
         let stored = url.trim_start_matches("/audio/");

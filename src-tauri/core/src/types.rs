@@ -324,7 +324,6 @@ pub struct RadioSnapshot {
     pub spotify: SpotifyState,
     pub current_note: Option<BroadcastNote>,
     pub up_next: Option<UpNextItem>,
-    pub recent_notes: Vec<BroadcastNote>,
     pub chat_messages: Vec<ChatMessage>,
     pub ducking: DuckingStatus,
     pub tts: TtsStatus,

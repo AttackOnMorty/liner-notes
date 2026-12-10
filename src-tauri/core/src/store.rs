@@ -27,7 +27,6 @@ pub const CHATGPT_DYNAMIC_CLIENT_ID_KEY: &str = "chatgpt_dynamic_client_id";
 pub const LEGACY_MIGRATED_AT_KEY: &str = "legacy_migrated_at";
 
 /// Limits the engine uses (db.ts defaults).
-pub const RECENT_BROADCASTS_LIMIT: usize = 20;
 pub const CHAT_HISTORY_LIMIT: usize = 30;
 
 /// Accepted ranges. db.ts stored any number; these bounds are the Settings slider
@@ -463,22 +462,6 @@ impl Store {
             &format!("SELECT {BROADCAST_COLUMNS} FROM broadcasts WHERE id = ?"),
             [id],
         )
-    }
-
-    /// The newest story per track, newest first, at most `limit` tracks.
-    pub fn list_recent_broadcasts(&self, limit: usize) -> Result<Vec<BroadcastNote>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare_cached(&format!(
-            "SELECT {BROADCAST_COLUMNS} FROM (
-               SELECT *, ROW_NUMBER() OVER (PARTITION BY track_key ORDER BY created_at DESC) AS rn
-               FROM broadcasts
-             )
-             WHERE rn = 1
-             ORDER BY created_at DESC
-             LIMIT ?"
-        ))?;
-        let rows = stmt.query_map([limit as i64], row_to_broadcast)?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     fn query_broadcast<P: rusqlite::Params>(
@@ -1194,7 +1177,7 @@ mod tests {
     }
 
     #[test]
-    fn store_recent_broadcasts_dedupe_per_track() {
+    fn store_saves_and_reads_broadcasts() {
         let (_dir, db, _) = open_temp();
         let older = note(
             "note-old",
@@ -1218,14 +1201,6 @@ mod tests {
             "2026-12-07T01:30:00.000Z",
         ))
         .unwrap();
-
-        let recent = db.list_recent_broadcasts(RECENT_BROADCASTS_LIMIT).unwrap();
-        assert_eq!(
-            recent.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
-            ["note-new", "note-other"]
-        );
-        assert_eq!(recent[0], newer);
-        assert_eq!(db.list_recent_broadcasts(1).unwrap().len(), 1);
 
         assert_eq!(db.get_latest_broadcast().unwrap().unwrap().id, "note-new");
         assert_eq!(

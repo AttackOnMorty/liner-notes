@@ -140,7 +140,6 @@ export interface RadioSnapshot {
   spotify: SpotifyState;
   currentNote: BroadcastNote | null;
   upNext: UpNextItem | null;
-  recentNotes: BroadcastNote[];
   chatMessages: ChatMessage[];
   ducking: DuckingStatus;
   tts: TtsStatus;

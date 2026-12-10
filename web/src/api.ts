@@ -58,14 +58,6 @@ export async function updateSettings(
   return await call<AppSettings>("update_settings", { patch });
 }
 
-export async function selectBroadcast(id: string): Promise<BroadcastNote> {
-  return await call<BroadcastNote>("select_broadcast", { id });
-}
-
-export async function returnToLiveTrack(): Promise<void> {
-  await call("return_to_live");
-}
-
 export async function listenCurrentNote(id?: string): Promise<void> {
   await call("play_note", { id });
 }
@@ -76,10 +68,6 @@ export async function stopListening(): Promise<void> {
 
 export async function refreshCurrentTrack(): Promise<void> {
   await call("refresh_current_track");
-}
-
-export async function resynthBroadcast(voiceId: VoiceId, speed: number): Promise<void> {
-  await call("resynth_broadcast", { voiceId, speed });
 }
 
 /** The backend synthesizes the sample and plays it; resolves once playback has started. */

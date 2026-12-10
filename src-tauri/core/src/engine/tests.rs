@@ -32,7 +32,7 @@ fn spawn_queue_poll(e: &Arc<RadioEngine>) {
 }
 
 fn snap(e: &RadioEngine) -> RadioSnapshot {
-    e.event_snapshot().unwrap()
+    e.snapshot().unwrap()
 }
 
 fn ducking_phase(e: &RadioEngine) -> DuckingPhase {
@@ -716,7 +716,7 @@ async fn press_play_needs_a_position_under_1_5s_and_no_research_in_progress() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn selecting_a_history_story_cancels_live_work_and_shows_it() {
+async fn hear_with_an_id_cancels_live_work_and_shows_it() {
     let (h, e) = setup();
     let old = h.unvoiced_note(&track("hx", "History", "Song"), "hist", StoryTier::A);
     assert_eq!(e.select_note_by_id("nope").unwrap(), None);
@@ -744,42 +744,6 @@ async fn selecting_a_history_story_cancels_live_work_and_shows_it() {
     e.select_note_by_id("hist").unwrap();
     advance(2_000).await;
     assert!(h.research.calls().is_empty());
-}
-
-#[tokio::test(start_paused = true)]
-async fn return_to_live_shows_the_stored_story_or_researches_it() {
-    // No live track: the card stays as it is.
-    let (h, e) = setup();
-    let hist = h.unvoiced_note(&track("hx", "History", "Song"), "hist", StoryTier::A);
-    assert_eq!(e.return_to_live_track().unwrap(), None, "empty card stays empty");
-    e.select_note_by_id(&hist.id).unwrap();
-    assert_eq!(e.return_to_live_track().unwrap().unwrap().id, hist.id);
-
-    // A stored story for the live song: shown, not spoken.
-    let t = track("lv", "Live", "Song");
-    let live = h.ready_note(&t, "live-note", StoryTier::A);
-    poll(&h, &e, paused(&t, 30.0)).await;
-    advance(100).await;
-    e.select_note_by_id("hist").unwrap();
-    h.player.set(playing(&t, 31.0));
-    let back = e.return_to_live_track().unwrap().unwrap();
-    assert_eq!(back.id, live.id);
-    assert_eq!(snap(&e).current_note.unwrap().id, live.id);
-    advance(2_000).await;
-    assert_eq!(h.audio.play_count(), 0);
-
-    // No stored story: a live track change with the normal settle.
-    let (h, e) = setup();
-    h.unvoiced_note(&track("hx", "History", "Song"), "hist", StoryTier::A);
-    let t2 = track("nw", "New", "Song");
-    poll(&h, &e, paused(&t2, 1.0)).await;
-    e.select_note_by_id("hist").unwrap(); // cancels the boot settle
-    assert_eq!(e.return_to_live_track().unwrap(), None);
-    advance(599).await;
-    assert!(h.research.calls().is_empty());
-    advance(500).await;
-    assert_eq!(h.research.track_ids(), vec!["nw"]);
-    assert_eq!(snap(&e).current_note.unwrap().track_key, key_of(&t2));
 }
 
 #[tokio::test(start_paused = true)]
@@ -1430,8 +1394,6 @@ async fn subscribers_get_the_current_snapshot_then_only_changes() {
     e.select_note_by_id("n").unwrap();
     assert!(rx.has_changed().unwrap());
     assert_eq!(rx.borrow_and_update().current_note.as_ref().unwrap().id, "n");
-    assert!(rx.borrow().recent_notes.is_empty(), "the event snapshot is slim");
-    assert_eq!(e.snapshot().unwrap().recent_notes.len(), 1, "the full one lists stories");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1472,7 +1434,6 @@ async fn the_snapshot_serializes_like_shared_types() {
         "spotify",
         "currentNote",
         "upNext",
-        "recentNotes",
         "chatMessages",
         "ducking",
         "tts",
@@ -1488,35 +1449,6 @@ async fn the_snapshot_serializes_like_shared_types() {
     assert_eq!(v["ducking"], serde_json::json!({ "active": false, "phase": "idle" }));
     assert!(v["spotify"]["track"].get("artworkUrl").is_none(), "unset optionals are omitted");
     assert_eq!(v["tts"]["engine"], "fish-audio");
-}
-
-#[tokio::test(start_paused = true)]
-async fn resynth_re_voices_the_card_or_says_fish_is_missing() {
-    let (h, e) = setup();
-    let note = h.unvoiced_note(&track("rs", "Re", "Synth"), "rs", StoryTier::A);
-    e.select_note_by_id("rs").unwrap();
-    let updated = e
-        .resynthesize_current_note(VoiceId::FishAdrian, 1.2)
-        .await
-        .unwrap();
-    assert!(updated.audio_url.is_some());
-    assert_eq!(updated.voice_speed, None, "open question 4: speed is not recorded");
-    assert_eq!(h.tts.calls()[0].speed, 1.2);
-    assert_eq!(h.tts.calls()[0].text, note.script);
-    assert_eq!(snap(&e).current_note.unwrap().audio_url, updated.audio_url);
-
-    h.tts.set_mode(TtsMode::NoKey);
-    let same = e.resynthesize_current_note(VoiceId::FishAdrian, 1.0).await;
-    assert_eq!(same.unwrap().id, "rs");
-    assert_eq!(snap(&e).last_error.as_deref(), Some(NEEDS_FISH_KEY));
-
-    h.tts.set_mode(TtsMode::Http(500));
-    e.resynthesize_current_note(VoiceId::FishAdrian, 1.0).await;
-    assert_eq!(snap(&e).last_error.as_deref(), Some(VOICE_FAILED));
-
-    h.tts.set_mode(TtsMode::Ok);
-    e.resynthesize_current_note(VoiceId::FishAdrian, 1.0).await;
-    assert_eq!(snap(&e).last_error, None, "success clears the error");
 }
 
 #[tokio::test(start_paused = true)]

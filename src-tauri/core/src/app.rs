@@ -31,7 +31,6 @@ use crate::types::{AppSettings, BroadcastNote, ChatMessage, RadioSnapshot, Spoti
 pub const DEMO_NOTE_FILE: &str = "demo/demo-note.json";
 pub const DEMO_AUDIO_FILE: &str = "demo/demo-note.mp3";
 
-pub const BROADCAST_NOT_FOUND: &str = "Broadcast note not found";
 pub const NO_NOTE_SELECTED: &str = "No broadcast note selected";
 pub const NO_ACTIVE_NOTE: &str = "No active track note";
 pub const QUESTION_REQUIRED: &str = "Question is required";
@@ -255,18 +254,6 @@ impl AppCore {
         Ok(updated)
     }
 
-    pub async fn select_broadcast(&self, id: String) -> Result<BroadcastNote, String> {
-        self.engine
-            .select_note_by_id(&id)
-            .map_err(friendly)?
-            .ok_or_else(|| BROADCAST_NOT_FOUND.to_string())
-    }
-
-    pub async fn return_to_live(&self) -> Result<(), String> {
-        self.engine.return_to_live_track().map_err(friendly)?;
-        Ok(())
-    }
-
     /// Hear: with an id it first selects that story (which cancels pending live
     /// work, open question 6); playback starts in the background.
     pub async fn play_note(&self, id: Option<String>) -> Result<(), String> {
@@ -288,11 +275,6 @@ impl AppCore {
 
     pub async fn refresh_current_track(&self) -> Result<(), String> {
         self.engine.refresh_current_track().await.map_err(friendly)?;
-        Ok(())
-    }
-
-    pub async fn resynth_broadcast(&self, voice_id: VoiceId, speed: f64) -> Result<(), String> {
-        self.engine.resynthesize_current_note(voice_id, speed).await;
         Ok(())
     }
 

@@ -27,14 +27,12 @@
 //!   Joining ──note──> Idle        Voicing ──> Idle        Settling ──timer──> Researching ──> Idle
 //!      └──no note──> (Scene A or B, same job)                └──cancelled──> (dropped)
 //!
-//!   any ──select history──> Viewing      any ──refresh──> Refreshing ──> Idle
-//!   any ──return to live (story on file)──> Idle
+//!   any ──Hear with an id──> Viewing     any ──refresh──> Refreshing ──> Idle
 //! ```
 //!
-//! A track change, a history selection and stop cancel the current job's
-//! token (TRK-04). A refresh or a return to live with a stored story only move
-//! to a new generation: as in v19, the older research keeps running and its
-//! result is ignored.
+//! A track change, Hear with an id and stop cancel the current job's token
+//! (TRK-04). A refresh only moves to a new generation: as in v19, the older
+//! research keeps running and its result is ignored.
 //!
 //! JavaScript ran each stretch between two `await`s atomically; here each such
 //! stretch holds the state lock once, and never across an `await`.
@@ -61,7 +59,7 @@ use crate::player::{AudioOut, PlayerBridge, PlayerReading, TransientErrorFilter}
 use crate::queue::QueueSource;
 use crate::research::{expected_segue_label, PrepareMode, PrepareOptions, ResearchPipeline};
 use crate::secrets::SecretStore;
-use crate::store::{Store, CHAT_HISTORY_LIMIT, RECENT_BROADCASTS_LIMIT};
+use crate::store::{Store, CHAT_HISTORY_LIMIT};
 use crate::tts::Tts;
 use crate::types::{
     AppSettings, BroadcastNote, FactCategory, OpenAiAuthMode, PlayerState, RadioSnapshot,
@@ -168,7 +166,7 @@ pub enum LivePhase {
     Researching { track_key: String },
     /// A manual refresh (TRK-28).
     Refreshing { track_key: String },
-    /// A history story is on the card (TRK-25).
+    /// Hear picked a story by id (TRK-25).
     Viewing,
 }
 
@@ -412,7 +410,7 @@ impl RadioEngine {
                 queue_poll_in_flight: AtomicBool::new(false),
             }
         });
-        let first = engine.build_snapshot(&engine.lock(), false)?;
+        let first = engine.build_snapshot(&engine.lock())?;
         engine.snapshot_tx.send_replace(first);
         Ok(engine)
     }
@@ -453,13 +451,8 @@ impl RadioEngine {
 
     // ---- snapshots -------------------------------------------------------
 
-    fn build_snapshot(&self, st: &State, include_recent: bool) -> anyhow::Result<RadioSnapshot> {
+    fn build_snapshot(&self, st: &State) -> anyhow::Result<RadioSnapshot> {
         let settings = self.settings()?;
-        let recent_notes = if include_recent {
-            self.store.list_recent_broadcasts(RECENT_BROADCASTS_LIMIT)?
-        } else {
-            Vec::new()
-        };
         let chat_key = st
             .research_progress
             .as_ref()
@@ -473,7 +466,6 @@ impl RadioEngine {
             spotify: st.spotify.clone(),
             current_note: st.current_note.clone(),
             up_next: st.up_next.clone(),
-            recent_notes,
             chat_messages,
             ducking: self.broadcaster.get_ducking_status(),
             tts: self.tts.status(),
@@ -486,14 +478,9 @@ impl RadioEngine {
         })
     }
 
-    /// The full snapshot, with recent stories (API-01).
+    /// The current state (API-01); events carry the same.
     pub fn snapshot(&self) -> anyhow::Result<RadioSnapshot> {
-        self.build_snapshot(&self.lock(), true)
-    }
-
-    /// The slim snapshot the event stream carries (`recentNotes: []`).
-    pub fn event_snapshot(&self) -> anyhow::Result<RadioSnapshot> {
-        self.build_snapshot(&self.lock(), false)
+        self.build_snapshot(&self.lock())
     }
 
     /// Snapshots as they change: the current value at once, then one per change.
@@ -526,7 +513,7 @@ impl RadioEngine {
         if st.stopped {
             return;
         }
-        match self.build_snapshot(st, false) {
+        match self.build_snapshot(st) {
             Ok(snap) => {
                 self.snapshot_tx.send_if_modified(|cur| {
                     if *cur == snap {
@@ -627,7 +614,7 @@ impl RadioEngine {
 
     // ---- commands --------------------------------------------------------
 
-    /// Shows a history story (TRK-25). `None` if the id is unknown.
+    /// Puts a story on the card by id, for Hear (TRK-25). `None` if the id is unknown.
     pub fn select_note_by_id(&self, id: &str) -> anyhow::Result<Option<BroadcastNote>> {
         let Some(found) = self.store.get_broadcast_by_id(id)? else {
             return Ok(None);
@@ -639,25 +626,6 @@ impl RadioEngine {
         st.last_error = None;
         self.emit_locked(&st);
         Ok(Some(found))
-    }
-
-    /// Back to the song that is playing (TRK-26).
-    pub fn return_to_live_track(self: &Arc<Self>) -> anyhow::Result<Option<BroadcastNote>> {
-        let mut st = self.lock();
-        let Some(live) = st.spotify.track.clone() else {
-            return Ok(st.current_note.clone());
-        };
-        st.next_job(LivePhase::Idle, false);
-        let key = make_track_key(&live.artist, &live.name);
-        if let Some(existing) = self.store.get_latest_broadcast_for_track(&key)? {
-            st.current_note = Some(existing.clone());
-            st.research_progress = None;
-            st.last_error = None;
-            self.emit_locked(&st);
-            return Ok(Some(existing));
-        }
-        self.spawn_live_change(&mut st, live, false, None)?;
-        Ok(None)
     }
 
     /// The Spotify queue was disconnected (LOOK-15).
@@ -719,59 +687,6 @@ impl RadioEngine {
             .await;
         self.lock().set_phase(seq, LivePhase::Idle);
         note
-    }
-
-    /// Re-voices the card's story (TTS-15).
-    pub async fn resynthesize_current_note(
-        &self,
-        voice_id: VoiceId,
-        speed: f64,
-    ) -> Option<BroadcastNote> {
-        let target = self.lock().current_note.clone()?;
-        let synth = self
-            .tts
-            .synthesize(&target.script, voice_id, speed, &CancellationToken::new())
-            .await;
-        let result: anyhow::Result<Option<BroadcastNote>> = async {
-            let Some(synth) = synth? else {
-                return Ok(None);
-            };
-            let updated = BroadcastNote {
-                voice_id,
-                audio_url: Some(synth.audio_url),
-                audio_duration_sec: Some(synth.duration_sec),
-                ..target.clone()
-            };
-            self.store.save_broadcast(&updated)?;
-            Ok(Some(updated))
-        }
-        .await;
-
-        let mut st = self.lock();
-        let still_current = st.current_note.as_ref().is_some_and(|n| n.id == target.id);
-        match result {
-            Ok(None) => {
-                st.last_error = Some(NEEDS_FISH_KEY.to_string());
-                self.emit_locked(&st);
-                st.current_note.clone()
-            }
-            Ok(Some(updated)) => {
-                if still_current {
-                    st.current_note = Some(updated.clone());
-                    st.last_error = None;
-                    self.emit_locked(&st);
-                }
-                Some(updated)
-            }
-            Err(err) => {
-                log_error("re-voicing the story", &err);
-                if still_current {
-                    st.last_error = Some(friendly_error(&err));
-                    self.emit_locked(&st);
-                }
-                st.current_note.clone()
-            }
-        }
     }
 
     /// Stop: cuts the voice and eases the music back up (DUCK-19).
@@ -1863,7 +1778,6 @@ fn placeholder_snapshot() -> RadioSnapshot {
         spotify: SpotifyState::default(),
         current_note: None,
         up_next: None,
-        recent_notes: Vec::new(),
         chat_messages: Vec::new(),
         ducking: Default::default(),
         tts: crate::types::TtsStatus {

@@ -49,7 +49,7 @@ async fn ask_needs_a_story_then_a_question_and_emits_after_answering() {
     let a = app();
     assert_eq!(a.core.ask_dj("  ".into()).await.unwrap_err(), NO_ACTIVE_NOTE);
     let n = a.h.unvoiced_note(&track("q", "Ask", "Me"), "n", StoryTier::A);
-    a.core.select_broadcast(n.id.clone()).await.unwrap();
+    a.core.engine().select_note_by_id(&n.id).unwrap();
     assert_eq!(a.core.ask_dj(" \n ".into()).await.unwrap_err(), QUESTION_REQUIRED);
 
     *a.llm.text.lock().unwrap() = "Calm answer.".into();
@@ -65,12 +65,8 @@ async fn ask_needs_a_story_then_a_question_and_emits_after_answering() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn select_and_hear_report_missing_stories() {
+async fn hear_reports_missing_stories_and_plays_the_named_one() {
     let a = app();
-    assert_eq!(
-        a.core.select_broadcast("missing".into()).await.unwrap_err(),
-        BROADCAST_NOT_FOUND
-    );
     assert_eq!(a.core.play_note(None).await.unwrap_err(), NO_NOTE_SELECTED);
     assert_eq!(
         a.core.play_note(Some("missing".into())).await.unwrap_err(),
@@ -260,15 +256,11 @@ async fn card_commands_forward_to_the_engine() {
     let a = app();
     let t = track("c", "Card", "Song");
     let n = a.h.unvoiced_note(&t, "c", StoryTier::A);
-    a.core.select_broadcast(n.id.clone()).await.unwrap();
-
-    a.core.resynth_broadcast(VoiceId::FishAdrian, 1.0).await.unwrap();
-    assert!(a.core.engine().current_note().unwrap().audio_url.is_some());
+    a.core.engine().select_note_by_id(&n.id).unwrap();
 
     a.core.refresh_current_track().await.unwrap();
     assert_eq!(a.h.research.track_ids(), vec!["c"]);
 
-    a.core.return_to_live().await.unwrap();
     a.core.stop_listening().await.unwrap();
 }
 
@@ -322,16 +314,13 @@ async fn the_snapshot_has_what_the_setup_and_voice_busy_checks_read() {
 }
 
 // API-21, backend half: the UI asks for the state once it is listening, and
-// get_snapshot always returns the full current state, including the history
-// the slim event snapshots leave out.
+// get_snapshot returns the current state at any time, the same the events carry.
 #[tokio::test(start_paused = true)]
-async fn get_snapshot_returns_the_full_state_without_waiting_for_an_event() {
+async fn get_snapshot_returns_the_current_state_without_waiting_for_an_event() {
     let a = app();
     let n = a.h.unvoiced_note(&track("f", "Full", "State"), "f", StoryTier::A);
-    a.core.select_broadcast(n.id.clone()).await.unwrap();
-    let event = a.core.subscribe_snapshots().borrow().clone();
-    assert!(event.recent_notes.is_empty(), "events are slim");
+    a.core.engine().select_note_by_id(&n.id).unwrap();
     let full = a.core.get_snapshot().await.unwrap();
-    assert_eq!(full.current_note.unwrap().id, n.id);
-    assert_eq!(full.recent_notes.len(), 1);
+    assert_eq!(full.current_note.as_ref().unwrap().id, n.id);
+    assert_eq!(full, a.core.subscribe_snapshots().borrow().clone());
 }

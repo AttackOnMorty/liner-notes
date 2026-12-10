@@ -60,7 +60,7 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 - **TRK-04** Every live track change bumps a sequence number and cancels: the pending settle wait (resolves "not settled"), the pending queue refresh, and the active live abort controller (`RE:637-638`, `RE:200-218`).
   Test: `core/src/engine/tests.rs::skipping_mid_research_aborts_it_so_the_abandoned_track_never_reaches_tts`; `core/src/engine/tests.rs::rapidly_skipping_uncached_tracks_wastes_no_requests`; `core/src/engine/tests.rs::a_newer_queue_refresh_replaces_the_pending_one` (ported from vitest "aborts in-flight LLM request…" T:562)
 - **TRK-05** Work belonging to a superseded sequence is dropped: no card update, no progress change, no speech (`RE:674`, `RE:764-769`, `RE:815`, `RE:837`).
-  Test: `core/src/engine/tests.rs::selecting_a_history_story_cancels_live_work_and_shows_it`; `core/src/engine/tests.rs::skipping_mid_research_aborts_it_so_the_abandoned_track_never_reaches_tts`
+  Test: `core/src/engine/tests.rs::hear_with_an_id_cancels_live_work_and_shows_it`; `core/src/engine/tests.rs::skipping_mid_research_aborts_it_so_the_abandoned_track_never_reaches_tts`
 - **TRK-06** Mid-song boot = boot track AND not a forced upgrade AND `positionSec ≥ 25` (`RE:652-656`, `RE:41`).
   Test: `core/src/engine/tests.rs::mid_song_boot_stays_silent_and_a_cached_ready_track_speaks_with_no_settle`; `core/src/engine/tests.rs::mid_song_boot_starts_at_25s_and_applies_to_the_boot_track_only` (ported from vitest "stays silent (card only) if app boots mid-song…" T:601)
 - **TRK-07** In-flight join: if not forced and a prepare (lookahead or live) for this trackKey is in flight → restore volume if ducked, set `researchProgress {phase:"searching"}`, clear `lastError`, emit, await it (a throw counts as null). Note → `currentNote`, segue-context candidate, emit, queue refresh in 1000 ms, **no speech**. Null → fall through to TRK-08 (`RE:659-685`).
@@ -99,10 +99,8 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: `core/src/engine/tests.rs::a_ready_song_skipped_before_it_speaks_gives_the_volume_back` (the guard inside Scene A itself never fires: with the audio ready there is no await before its sequence check, so nothing can supersede it there; the volume comes back through the next song's TRK-22 check, which this test covers. The guard is kept as in v19)
 - **TRK-24** Press play from start: previous state ≠ playing, now playing, track present, `positionSec < 1.5`, trackKey == `lastSeenLiveTrackKey`, `currentNote.trackKey` == that key, no `researchProgress` → auto-speak `currentNote` (SPK-03) (`RE:345-357`).
   Test: `core/src/engine/tests.rs::pressing_play_at_the_start_reads_the_story_but_resuming_mid_song_does_not`; `core/src/engine/tests.rs::press_play_needs_a_position_under_1_5s_and_no_research_in_progress` (ported from vitest "reads the prepared story when play is pressed at the start…" T:661)
-- **TRK-25** Select history note: bump seq, cancel settle/queue-refresh/live abort, `currentNote = note`, clear progress and error, emit; unknown id → null (`RE:249-260`).
-  Test: `core/src/engine/tests.rs::selecting_a_history_story_cancels_live_work_and_shows_it`; `core/src/app/tests.rs::select_and_hear_report_missing_stories`
-- **TRK-26** Return to live: no live track → return `currentNote` unchanged; else bump seq; a stored note for the live key → show it (no speech), clear progress/error, emit; else run a live track change with no meta (600 ms settle, not boot, not rapid) and return null (`RE:262-277`).
-  Test: `core/src/engine/tests.rs::return_to_live_shows_the_stored_story_or_researches_it`
+- **TRK-25** Hear with an id (API-06) first puts that note on the card: bump seq, cancel settle/queue-refresh/live abort, `currentNote = note`, clear progress and error, emit; unknown id → null (`RE:249-260`).
+  Test: `core/src/engine/tests.rs::hear_with_an_id_cancels_live_work_and_shows_it`; `core/src/app/tests.rs::hear_reports_missing_stories_and_plays_the_named_one`
 - **TRK-27** Auth updated: emit, poll queue now; if a live track exists and has no stored note or a `minimal_id` note → forced live track change (0 ms settle, fresh research, no speech) (`RE:285-295`).
   Test: `core/src/engine/tests.rs::signing_in_upgrades_the_live_minimal_story_at_once_without_speaking`; `core/src/app/tests.rs::settings_changes_emit_and_a_new_api_key_counts_as_sign_in`
 - **TRK-28** Refresh: target = live track, else `currentNote.track`, else null; bump seq; `ensurePreparedNote(forceRefresh=true)` with no abort signal (skips cached note and cached fact sheet); never speaks (`RE:1012-1025`, `RP:725`).
@@ -355,8 +353,6 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: `core/src/engine/tests.rs::uncached_song_stays_silent_and_its_voiced_story_goes_on_the_card`; `core/src/engine/tests.rs::lookahead_prepares_only_the_first_queued_song_after_the_live_one`; `core/src/engine/tests.rs::a_cached_story_without_audio_is_voiced_then_spoken`; `core/src/engine/tests.rs::tier_c_and_d_stories_are_never_spoken_automatically` (ported from vitest T:492)
 - **TTS-14** `ensureNoteAudio`: if `voiceId` matches and the file exists → note as is; else join an in-flight synthesis for the same note id, or start one; null synth → null; save note with new voiceId/audioUrl/duration; if it is `currentNote`, replace and emit (`RE:1101-1125`).
   Test: `core/src/engine/tests.rs::two_hear_presses_share_one_voicing`; `core/src/engine/tests.rs::hear_has_no_gates_and_needs_a_fish_key`
-- **TTS-15** Re-voice command (resynth): voice/speed from input or settings; synth null → `lastError = "Connect Fish Audio in Settings to hear the stories."`, emit, return `currentNote`; success → save with new voiceId/audioUrl/duration, and if still current replace, clear error, emit; error → `lastError = friendly` if still current (`RE:1053-1087`, `IX:581-590`).
-  Test: `core/src/engine/tests.rs::resynth_re_voices_the_card_or_says_fish_is_missing`; `core/src/app/tests.rs::card_commands_forward_to_the_engine`
 - **TTS-16** Voice preview: synthesize `VOICE_PREVIEW_SAMPLE` (`IX:30-31`) with input or settings voice/speed; null → error `Connect Fish Audio in Settings to hear the voice.`; else `{ok:true, voiceId, audioUrl, durationSec}` (`IX:592-614`).
   Test: `core/src/tts.rs::preview_uses_the_sample_line`; `core/src/app/tests.rs::voice_preview_plays_without_ducking_or_says_the_key_is_missing`
 - **TTS-17** Fish key = setting `fish_api_key`, else env `FISH_API_KEY` (`DB:296-298`).
@@ -375,17 +371,15 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 - **STO-05** `fact_sheets(track_key PK, artist, title, album, facts_json, summary_context NULL, updated_at)` (`DB:135-143`).
   Test: `core/src/store.rs::store_fact_sheet_round_trip`
 - **STO-06** `broadcasts(id PK, track_key, track_json, tier, hook_dimension, segue_from NULL, script, highlight_phrase NULL, facts_json, voice_id, audio_url NULL, audio_duration_sec REAL NULL, accent_palette_json NULL, source_mode, created_at)` + indexes on `track_key`, `created_at DESC`, `(track_key, created_at DESC)`. No `voice_speed` column (`DB:145-165`).
-  Test: `core/src/store.rs::store_recent_broadcasts_dedupe_per_track`
+  Test: `core/src/store.rs::store_saves_and_reads_broadcasts`
 - **STO-07** `chat_messages(id PK, track_key, role, content, sources_json NULL, created_at)` + index `(track_key, created_at ASC)` (`DB:167-176`).
   Test: `core/src/store.rs::store_chat_returns_latest_n_in_ascending_order`
 - **STO-08** Broadcast upsert on `id` changes only `voice_id, audio_url, audio_duration_sec, script` (`DB:210-221`).
-  Test: `core/src/store.rs::store_recent_broadcasts_dedupe_per_track`
+  Test: `core/src/store.rs::store_saves_and_reads_broadcasts`
 - **STO-09** Reading a broadcast: bad `track_json` → `{id: track_key, name:"Unknown track", artist:"Unknown artist", album:"", durationSec:0}`; bad facts → `[]`; `audio_duration_sec` 0/null → undefined; `voiceSpeed` never loaded (`DB:455-481`).
   Test: `core/src/store.rs::store_reads_corrupt_broadcast_rows_with_fallbacks`
 - **STO-10** Latest note for a track = `ORDER BY created_at DESC LIMIT 1` (ISO string order) (`DB:222-224`).
-  Test: `core/src/store.rs::store_recent_broadcasts_dedupe_per_track`; `core/src/engine/tests.rs::boot_shows_the_newest_stored_story`
-- **STO-11** Recent notes: newest note per `track_key`, newest first, limit 20 in the full snapshot (`DB:241-250`, `RE:152`).
-  Test: `core/src/store.rs::store_recent_broadcasts_dedupe_per_track`; `core/src/engine/tests.rs::subscribers_get_the_current_snapshot_then_only_changes` (ported from vitest "deduplicates refreshed broadcasts…" T:263)
+  Test: `core/src/store.rs::store_saves_and_reads_broadcasts`; `core/src/engine/tests.rs::boot_shows_the_newest_stored_story`
 - **STO-12** Chat page: latest N for a track by `created_at DESC, rowid DESC`, returned oldest-first (`DB:256-258`, `DB:526-542`).
   Test: `core/src/store.rs::store_chat_returns_latest_n_in_ascending_order` (ported from vitest T:237)
 - **STO-13** Settings keys: `app_settings` (JSON), `spotify_client_id`, `openai_api_key`, `fish_api_key`, `chatgpt_dynamic_client_id`, `chatgpt_ext_agent_host_id` (`DB:285-305`, `DB:310`, `DB:341-351`, `CA:51-54`, `CA:70-71`, `CA:122`).
@@ -500,24 +494,18 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 
 Each HTTP route becomes a Tauri command; the SSE stream becomes an event. Inputs/outputs below are the JSON bodies. Any thrown error → `{error: friendly(err)}` (HTTP 500) (`IX:833-841`).
 
-- **API-01** `GET /api/state` → full `RadioSnapshot` with `recentNotes` (STO-11) (`IX:515-518`, `RE:179-181`).
+- **API-01** `GET /api/state` → `RadioSnapshot`. v19 added `recentNotes`; the port drops it, since no screen lists them (`IX:515-518`, `RE:179-181`).
   Test: `core/src/engine/tests.rs::subscribers_get_the_current_snapshot_then_only_changes`
-- **API-02** `GET /api/events` → stream of `RadioSnapshot` with `recentNotes: []`; first value sent on subscribe; every engine emit produces a value; identical consecutive payloads are skipped (`IX:373-397`, `IX:465-492`, `RE:140-147`, `RE:174-177`).
+- **API-02** `GET /api/events` → stream of `RadioSnapshot`; first value sent on subscribe; every engine emit produces a value; identical consecutive payloads are skipped (`IX:373-397`, `IX:465-492`, `RE:140-147`, `RE:174-177`).
   Test: `core/src/engine/tests.rs::subscribers_get_the_current_snapshot_then_only_changes`
 - **API-03** `PATCH /api/settings` in `Partial<AppSettings> & {openAiApiKey?: string|null, fishApiKey?: string|null}` → `AppSettings`. Keys applied when not `undefined`, then STO-17/18; non-empty `openAiApiKey` → auth-updated, else emit (`IX:520-538`).
   Test: `core/src/app/tests.rs::settings_changes_emit_and_a_new_api_key_counts_as_sign_in`
-- **API-04** `POST /api/broadcast/select {id}` → `BroadcastNote` (TRK-25) or error `Broadcast note not found` (404) (`IX:540-549`).
-  Test: `core/src/app/tests.rs::select_and_hear_report_missing_stories`
-- **API-05** `POST /api/broadcast/live` → `{ok:true, note: BroadcastNote|null}` (TRK-26) (`IX:551-555`).
-  Test: `core/src/engine/tests.rs::return_to_live_shows_the_stored_story_or_researches_it`; `core/src/app/tests.rs::card_commands_forward_to_the_engine`
 - **API-06** `POST /api/broadcast/play {id?}` → `{ok:true, id}`; with id it first does select (TRK-25, which cancels pending live work), without id uses `currentNote`; none → `No broadcast note selected` (404). Playback is started, not awaited (`IX:557-567`).
-  Test: `core/src/app/tests.rs::select_and_hear_report_missing_stories`
+  Test: `core/src/app/tests.rs::hear_reports_missing_stories_and_plays_the_named_one`
 - **API-07** `POST /api/broadcast/stop` → `{ok:true}` after DUCK-19 completes (`IX:569-573`).
   Test: `core/src/engine/tests.rs::stop_emits_once_when_nothing_else_did`; `core/src/app/tests.rs::card_commands_forward_to_the_engine`
 - **API-08** `POST /api/broadcast/refresh` → `{ok: note != null, note}` after research completes (TRK-28) (`IX:575-579`).
   Test: `core/src/engine/tests.rs::refresh_re_researches_from_scratch_and_never_speaks`; `core/src/app/tests.rs::card_commands_forward_to_the_engine`
-- **API-09** `POST /api/broadcast/resynth {voiceId?, speed?}` → `{ok: note != null, note}` (TTS-15) (`IX:581-590`).
-  Test: `core/src/engine/tests.rs::resynth_re_voices_the_card_or_says_fish_is_missing`; `core/src/app/tests.rs::card_commands_forward_to_the_engine`
 - **API-10** `POST /api/voice/preview {voiceId?, speed?}` → `{ok:true, voiceId, audioUrl, durationSec}` or `{ok:false, error}` (503) (TTS-16). The UI plays `audioUrl`, so the Rust side must give the UI a playable URL/bytes for files in the audio dir (`web/src/api.ts:139-155`).
   Test: `core/src/app/tests.rs::voice_preview_plays_without_ducking_or_says_the_key_is_missing` (the Rust side plays the preview itself and returns {durationSec}, so the UI needs no audio URL)
 - **API-11** `POST /api/open-url {url}` → `{ok:true, openedExternally}`; only `http(s)://` (case-insensitive) else `Only http(s) URLs are allowed` (400). Already exists as Tauri command `open_external_url` (`IX:616-627`, `src-tauri/src/lib.rs:21-34`).
@@ -532,16 +520,16 @@ Each HTTP route becomes a Tauri command; the SSE stream becomes an event. Inputs
   Test: `core/src/app/tests.rs::sign_ins_return_the_browser_url`
 - **API-16** `POST /oauth/spotify/disconnect` → `{ok:true}` (AUTH-28) (`IX:779-784`).
   Test: `core/src/app/tests.rs::signing_out_and_disconnecting_update_the_snapshot`
-- **API-17** `RadioSnapshot` = `{spotify: SpotifyState, currentNote: BroadcastNote|null, upNext: {track, status:"queued"|"preloading"|"ready"}|null, recentNotes: BroadcastNote[], chatMessages: ChatMessage[], ducking: DuckingStatus, tts: TtsStatus, settings: AppSettings, researchProgress: {trackKey, track, phase:"searching"|"voicing", startedAt}|null, lastError: string|null}` (`TY:139-150`, `RE:149-172`).
+- **API-17** `RadioSnapshot` = `{spotify: SpotifyState, currentNote: BroadcastNote|null, upNext: {track, status:"queued"|"preloading"|"ready"}|null, chatMessages: ChatMessage[], ducking: DuckingStatus, tts: TtsStatus, settings: AppSettings, researchProgress: {trackKey, track, phase:"searching"|"voicing", startedAt}|null, lastError: string|null}` (`TY:139-150`, `RE:149-172`).
   Test: `core/src/engine/tests.rs::the_snapshot_serializes_like_shared_types`; `core/src/types.rs::serializes_with_the_ui_field_names`
 - **API-18** Payload field names and shapes exactly as `shared/types.ts` (`SpotifyTrack`, `BroadcastNote`, `VerifiedFact`, `ChatMessage`, `AppSettings`, `DuckingStatus`, `TtsStatus`); optional fields are **omitted** when unset; the nullable snapshot fields above are explicit `null` (`TY:25-150`).
   Test: `core/src/types.rs::serializes_with_the_ui_field_names`; `core/src/engine/tests.rs::the_snapshot_serializes_like_shared_types`
 - **API-19** `lastError` in the snapshot = engine error ?? player permission error (POLL-10) (`RE:170`).
   Test: `core/src/engine/tests.rs::snapshots_emit_only_on_real_changes_never_on_position`
 - **API-20** UI reads backend state as: setup screen when (auth none OR no Fish key OR Spotify not connected) AND no `currentNote`; voice busy = `ducking.active && phase != "restoring"`; Hear passes `currentNote.id`; tier C shows "No liner notes for this pressing — just letting it spin." without Hear; refresh disabled while `researchProgress` (`web/src/App.tsx:683-700`, `1091-1095`, `795`).
-  Test: `core/src/app/tests.rs::the_snapshot_has_what_the_setup_and_voice_busy_checks_read` (the fields the setup and voice-busy checks read; `ducking.active` stays on while restoring); `core/src/app/tests.rs::select_and_hear_report_missing_stories` (Hear with the card's id plays that card); `core/src/engine/tests.rs::tier_c_and_d_stories_are_never_spoken_automatically`; `core/src/engine/tests.rs::an_uncached_song_shows_searching_at_once` (`researchProgress` set during research). The drawing itself stays in web/src/App.tsx
+  Test: `core/src/app/tests.rs::the_snapshot_has_what_the_setup_and_voice_busy_checks_read` (the fields the setup and voice-busy checks read; `ducking.active` stays on while restoring); `core/src/app/tests.rs::hear_reports_missing_stories_and_plays_the_named_one` (Hear with the card's id plays that card); `core/src/engine/tests.rs::tier_c_and_d_stories_are_never_spoken_automatically`; `core/src/engine/tests.rs::an_uncached_song_shows_searching_at_once` (`researchProgress` set during research). The drawing itself stays in web/src/App.tsx
 - **API-21** UI fetches the full state if no event arrives within 250 ms of subscribing (`web/src/App.tsx:568-586`). In the port the UI fetches once as soon as it is listening, so no change can be missed and no 250 ms wait is needed (`web/src/App.tsx`, `subscribeRadioEvents`).
-  Test: `core/src/app/tests.rs::get_snapshot_returns_the_full_state_without_waiting_for_an_event`; `core/src/engine/tests.rs::subscribers_get_the_current_snapshot_then_only_changes`
+  Test: `core/src/app/tests.rs::get_snapshot_returns_the_current_state_without_waiting_for_an_event`; `core/src/engine/tests.rs::subscribers_get_the_current_snapshot_then_only_changes`
 
 ## 12. Error mapping (ERR)
 
@@ -549,10 +537,10 @@ Each HTTP route becomes a Tauri command; the SSE stream becomes an event. Inputs
   Test: `core/src/errors.rs::maps_errors_in_v19_order_without_leaking_details`; `core/src/errors.rs::fish_401_reads_as_an_expired_chatgpt_session_like_v19`; `core/src/errors.rs::rust_only_wordings_map_back_to_node_messages`; `core/src/errors.rs::reqwest_failures_read_as_fetch_failed_not_as_their_url` (ported from vitest T:313-318)
 - **ERR-02** User-visible errors never contain model names or HTTP status codes (`IX:169-192`).
   Test: `core/src/errors.rs::maps_errors_in_v19_order_without_leaking_details`; `core/src/errors.rs::reqwest_failures_read_as_fetch_failed_not_as_their_url` (ported from vitest T:313-318)
-- **ERR-03** Fixed messages: "Connect Fish Audio in Settings to hear the stories." (`RE:1062`, `RE:1140`); "Connect Fish Audio in Settings to hear the voice." (`IX:602`); permission text (POLL-10); command validation texts (API-04/06/11, AUTH-20, CHAT-01).
-  Test: `core/src/engine/tests.rs::hear_has_no_gates_and_needs_a_fish_key`; `core/src/app/tests.rs::voice_preview_plays_without_ducking_or_says_the_key_is_missing`; `core/src/app/tests.rs::select_and_hear_report_missing_stories`; `core/src/app/tests.rs::ask_needs_a_story_then_a_question_and_emits_after_answering`; `core/src/app/tests.rs::sign_ins_return_the_browser_url`; `core/src/player/spotify_mac.rs::permission_errors_become_the_bridge_error`
-- **ERR-04** Where `lastError` is set: live track change (TRK-21), prepare (TRK-20), resynth (TTS-15), speaking (SPK-09/12). It is cleared by: new research start (TRK-11/17), Scene A success, select/return-to-live, successful speak start (SPK-10), successful resynth.
-  Test: `core/src/engine/tests.rs::errors_are_set_and_cleared_where_v19_did`; `core/src/engine/tests.rs::research_errors_show_friendly_and_timeouts_stay_silent`; `core/src/engine/tests.rs::an_unexpected_live_change_error_is_shown`; `core/src/engine/tests.rs::resynth_re_voices_the_card_or_says_fish_is_missing`; `core/src/engine/tests.rs::speaking_clears_the_last_error_and_passes_the_ducking_settings`; `core/src/engine/tests.rs::a_speaking_error_is_shown`
+- **ERR-03** Fixed messages: "Connect Fish Audio in Settings to hear the stories." (`RE:1062`, `RE:1140`); "Connect Fish Audio in Settings to hear the voice." (`IX:602`); permission text (POLL-10); command validation texts (API-06/11, AUTH-20, CHAT-01).
+  Test: `core/src/engine/tests.rs::hear_has_no_gates_and_needs_a_fish_key`; `core/src/app/tests.rs::voice_preview_plays_without_ducking_or_says_the_key_is_missing`; `core/src/app/tests.rs::hear_reports_missing_stories_and_plays_the_named_one`; `core/src/app/tests.rs::ask_needs_a_story_then_a_question_and_emits_after_answering`; `core/src/app/tests.rs::sign_ins_return_the_browser_url`; `core/src/player/spotify_mac.rs::permission_errors_become_the_bridge_error`
+- **ERR-04** Where `lastError` is set: live track change (TRK-21), prepare (TRK-20), speaking (SPK-09/12). It is cleared by: new research start (TRK-11/17), Scene A success, Hear with an id (TRK-25), successful speak start (SPK-10), successful resynth.
+  Test: `core/src/engine/tests.rs::errors_are_set_and_cleared_where_v19_did`; `core/src/engine/tests.rs::research_errors_show_friendly_and_timeouts_stay_silent`; `core/src/engine/tests.rs::an_unexpected_live_change_error_is_shown`; `core/src/engine/tests.rs::speaking_clears_the_last_error_and_passes_the_ducking_settings`; `core/src/engine/tests.rs::a_speaking_error_is_shown`
 
 ## 13. Security that still matters (SEC)
 
@@ -591,6 +579,7 @@ Exist only because of the HTTP daemon; no tests needed.
 - The flat `script` fallback in grounded assembly (`RP:590-593`) is about model output, not stored data, so it is ported (see Open questions #12).
 - Dev run-from-source daemon logic: `find_sideband_root`, `find_node_binary`, precompiled-bundle freshness, version check, port shutdown/kill, `daemon.log` (`src-tauri/src/lib.rs:41-245`); `PROJECT_ROOT`/`dist` detection and `SIDEBAND_DATA_DIR` (`IX:16-27`); `start-sideband.sh`.
 - osascript one-shot and `pgrep` fallbacks, non-darwin path, the JXA worker process and its lifecycle (`SB:12-174`, `SB:230-369`, `SB:421-442`, `SB:496-567`, `SB:578-583`, `SB:595-603`): replaced by in-process Apple Events. The rules they implement (POLL-05..11) are ported.
+- Features with no screen in the app, removed on 2026-12-11: browsing past stories (`POST /api/broadcast/select` as its own command, `recentNotes` in the snapshot and the recent-notes query, `DB:241-250`), return to live (`POST /api/broadcast/live`, `RE:262-280`), and re-voicing the card in another voice or speed (`POST /api/broadcast/resynth`, `RE:1053-1078`). The select step stays inside Hear (TRK-25).
 - Unused code: `SpotifyBridge.control` (no route) (`SB:586-604`); `RadioEngine.triggerTellMeNow` (no route) (`RE:1027-1051`); the pipeline `mode` parameter (never read) (`RP:682`); `sentenceTimings` (never filled) (`SB:807`, `SB:868`).
 
 ## Open questions (ambiguous or contradictory in v19)
@@ -621,7 +610,7 @@ Every open question above keeps v19's behaviour on purpose; nothing was "fixed" 
 1. Kept: a shorter rewrite is accepted even if still over 65 words; a failed rewrite keeps the original (RES-39).
 2. Kept: the two tier-A rules differ by path (RES-25, RES-34).
 3. Kept: highlights of 10–110 characters are accepted (RES-41).
-4. Kept: `voice_speed` is still not stored; `ensurePreparedNote`/`ensureNoteAudio` compare only the voice, and re-voicing does not record the speed (`core/src/engine/tests.rs::resynth_re_voices_the_card_or_says_fish_is_missing`).
+4. Kept: `voice_speed` is still not stored; `ensurePreparedNote`/`ensureNoteAudio` compare only the voice, and re-voicing a stored story in another voice does not record the speed.
 5. Kept: lookahead treats a mismatched segue as stale without auth (`core/src/engine/tests.rs::lookahead_treats_a_mismatched_segue_as_stale_even_signed_out`).
 6. Kept: `play_note` with an id selects first, which cancels pending live work (`AppCore::play_note`).
 7. Kept: a Fish 401 reads as a ChatGPT session expiry (`core/src/errors.rs::fish_401_reads_as_an_expired_chatgpt_session_like_v19`, `core/src/engine/tests.rs::errors_are_set_and_cleared_where_v19_did`).

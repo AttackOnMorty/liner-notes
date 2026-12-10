@@ -14,12 +14,9 @@ Errors: a failing command rejects with a plain string message, already user-frie
 |---|---|---|---|
 | `get_snapshot` | – | `RadioSnapshot` | `GET /api/state` |
 | `update_settings` | `patch: Partial<AppSettings> & { openAiApiKey?: string \| null; fishApiKey?: string \| null }` | `AppSettings` | `PATCH /api/settings` |
-| `select_broadcast` | `id: string` | `BroadcastNote` | `POST /api/broadcast/select` |
-| `return_to_live` | – | `null` | `POST /api/broadcast/live` |
 | `play_note` | `id?: string` | `null` | `POST /api/broadcast/play` (Hear) |
 | `stop_listening` | – | `null` | `POST /api/broadcast/stop` |
 | `refresh_current_track` | – | `null` | `POST /api/broadcast/refresh` |
-| `resynth_broadcast` | `voiceId: VoiceId, speed: number` | `null` | `POST /api/broadcast/resynth` |
 | `preview_voice` | `voiceId: VoiceId, speed: number` | `{ durationSec: number }` | `POST /api/voice/preview`. The backend synthesizes the sample and plays it itself, without ducking Spotify. The command resolves once playback has started. |
 | `ask_dj` | `question: string` | `ChatMessage` | `POST /api/chat` |
 | `start_chatgpt_sign_in` | – | `{ authUrl: string }` | `POST /oauth/chatgpt/start`. The backend opens the browser itself and starts the temporary loopback listener. The outcome arrives as a snapshot change (settings.chatGptSignedIn / lastError). |

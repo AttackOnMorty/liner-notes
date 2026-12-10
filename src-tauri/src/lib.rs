@@ -60,16 +60,6 @@ async fn update_settings(core: State<'_, Core>, patch: SettingsPatch) -> CmdResu
 }
 
 #[tauri::command]
-async fn select_broadcast(core: State<'_, Core>, id: String) -> CmdResult<BroadcastNote> {
-    core.0.select_broadcast(id).await
-}
-
-#[tauri::command]
-async fn return_to_live(core: State<'_, Core>) -> CmdResult<()> {
-    core.0.return_to_live().await
-}
-
-#[tauri::command]
 async fn play_note(core: State<'_, Core>, id: Option<String>) -> CmdResult<()> {
     core.0.play_note(id).await
 }
@@ -82,11 +72,6 @@ async fn stop_listening(core: State<'_, Core>) -> CmdResult<()> {
 #[tauri::command]
 async fn refresh_current_track(core: State<'_, Core>) -> CmdResult<()> {
     core.0.refresh_current_track().await
-}
-
-#[tauri::command]
-async fn resynth_broadcast(core: State<'_, Core>, voice_id: VoiceId, speed: f64) -> CmdResult<()> {
-    core.0.resynth_broadcast(voice_id, speed).await
 }
 
 #[tauri::command]
@@ -172,12 +157,9 @@ pub fn run() {
             set_always_on_top,
             get_snapshot,
             update_settings,
-            select_broadcast,
-            return_to_live,
             play_note,
             stop_listening,
             refresh_current_track,
-            resynth_broadcast,
             preview_voice,
             ask_dj,
             start_chatgpt_sign_in,
