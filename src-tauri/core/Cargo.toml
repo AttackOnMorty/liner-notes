@@ -33,5 +33,6 @@ tokio = { version = "1", features = ["full", "test-util"] }
 keyring = { version = "3", features = ["apple-native"] }
 rodio = { version = "0.20", default-features = false, features = ["symphonia-mp3"] }
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSAppleScript", "NSAppleEventDescriptor", "NSDictionary", "NSString", "NSValue", "NSDistributedNotificationCenter", "NSNotification", "NSOperation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "objc2-core-services", "NSAppleScript", "NSAppleEventDescriptor", "NSArray", "NSDate", "NSDictionary", "NSError", "NSObject", "NSString", "NSValue", "NSDistributedNotificationCenter", "NSNotification", "NSOperation"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSRunningApplication"] }
 block2 = "0.6"
