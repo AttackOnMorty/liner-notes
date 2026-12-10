@@ -888,6 +888,18 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn set_volume_rounds_and_clamps() {
+        let player = FakePlayer::playing(50.0);
+        let audio = FakeAudio::new(0);
+        let (b, _) = setup(&player, &audio);
+        for v in [52.5, 140.0, -3.0] {
+            b.set_volume(v).await.unwrap();
+        }
+        let sets: Vec<u8> = player.sets().into_iter().map(|(_, v)| v).collect();
+        assert_eq!(sets, vec![53, 100, 0]);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn ramp_steps_every_50ms_from_start_to_end() {
         let player = FakePlayer::playing(100.0);
         let audio = FakeAudio::new(0);
