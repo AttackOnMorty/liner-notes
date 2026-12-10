@@ -29,10 +29,22 @@ import {
   stopListening,
   subscribeRadioEvents,
 } from "./api";
+import { cleanDisplayMeta, formatClock, formatShortSourceLabel } from "./format";
+import { Onboarding, type OnboardingStep } from "./components/Onboarding";
 
 const loadSettingsModal = () =>
   import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal }));
 const SettingsModal = lazy(loadSettingsModal);
+
+const ONBOARDING_DISMISSED_KEY = "liner-notes:onboardingDismissed";
+
+function onboardingDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(ONBOARDING_DISMISSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 const PINNED_SVG = (
   <svg
@@ -237,11 +249,6 @@ function computeActiveClauseIdx(
   return activeIdx;
 }
 
-function formatClock(sec: number): string {
-  const s = Math.max(0, Math.round(sec));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
 interface SpeakingCountdownProps {
   durationSec: number | undefined;
   voiceBusy: boolean;
@@ -433,84 +440,12 @@ function stripCitationParens(text: string): string {
   );
 }
 
-const KNOWN_SOURCE_NAMES: Record<string, string> = {
-  "pitchfork.com": "Pitchfork",
-  "billboard.com": "Billboard",
-  "rollingstone.com": "Rolling Stone",
-  "allmusic.com": "AllMusic",
-  "npr.org": "NPR",
-  "theguardian.com": "The Guardian",
-  "nytimes.com": "NY Times",
-  "bbc.co.uk": "BBC",
-  "bbc.com": "BBC",
-  "nme.com": "NME",
-  "stereogum.com": "Stereogum",
-  "consequence.net": "Consequence",
-  "genius.com": "Genius",
-  "songfacts.com": "Songfacts",
-  "discogs.com": "Discogs",
-  "en.wikipedia.org": "Wikipedia",
-  "wikipedia.org": "Wikipedia",
-  "youtube.com": "YouTube",
-  "youtu.be": "YouTube",
-  "allaboutjazz.com": "All About Jazz",
-  "guitarplayer.com": "Guitar Player",
-  "soundonsound.com": "Sound On Sound",
-  "tapeop.com": "Tape Op",
-  "american-songwriter.com": "American Songwriter",
-  "americansongwriter.com": "American Songwriter",
-  "uproxx.com": "Uproxx",
-  "variety.com": "Variety",
-  "vulture.com": "Vulture",
-};
-
-function formatShortSourceLabel(rawLabel: string, url?: string): string {
-  const cleaned = rawLabel
-    .split(/\s*[—–|:]\s*/)[0]
-    .replace(/\s*\([^)]*\)\s*$/g, "")
-    .trim();
-
-  if (cleaned && cleaned.length <= 22) {
-    return cleaned;
-  }
-
-  if (url) {
-    try {
-      const host = new URL(url).hostname.replace(/^www\./i, "").toLowerCase();
-      if (KNOWN_SOURCE_NAMES[host]) return KNOWN_SOURCE_NAMES[host];
-      const parts = host.split(".");
-      const root = parts.length >= 2 ? parts.slice(-2).join(".") : host;
-      if (KNOWN_SOURCE_NAMES[root]) return KNOWN_SOURCE_NAMES[root];
-      return host;
-    } catch {
-      // Fall through to cleaned label
-    }
-  }
-
-  return cleaned || rawLabel.trim();
-}
-
-function cleanDisplayMeta(raw: string): string {
-  return (
-    raw
-      .replace(
-        /\s*[-–—]\s*(\d{4}\s*)?(remaster(?:ed)?|mono|stereo|single\s+version|radio\s+edit|album\s+version|deluxe(?:\s+edition)?|legacy\s+edition|anniversary\s+edition|expanded\s+edition|bonus\s+track).*$/i,
-        ""
-      )
-      .replace(
-        /\s*[\(\[]\s*(\d{4}\s*)?(remaster(?:ed)?|deluxe(?:\s+edition)?|legacy\s+edition|anniversary\s+edition|expanded\s+edition|mono|stereo|radio\s+edit|single\s+version)[^\)\]]*[\)\]]/gi,
-        ""
-      )
-      .replace(/\s{2,}/g, " ")
-      .trim() || raw.trim()
-  );
-}
-
 export function App() {
   const [snapshot, setSnapshot] = useState<RadioSnapshot | null>(null);
   const [daemonOnline, setDaemonOnline] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [openSpotifyInSettings, setOpenSpotifyInSettings] = useState(false);
+  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep | null>(null);
+  const onboardingCheckedRef = useRef(false);
   const [pinned, setPinned] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem("sideband:alwaysOnTop");
@@ -559,44 +494,63 @@ export function App() {
   const loadSnapshotNow = useCallback(() => {
     void fetchSnapshot()
       .then((s) => {
-        setSnapshot(s);
+        // A pushed snapshot that arrived first is newer: keep it.
+        setSnapshot((prev) => prev ?? s);
         setDaemonOnline(true);
       })
       .catch(() => setDaemonOnline(false));
   }, []);
 
   useEffect(() => {
-    let receivedInitial = false;
-    const fallbackTimer = window.setTimeout(() => {
-      if (!receivedInitial) loadSnapshotNow();
-    }, 250);
-    const unsubscribe = subscribeRadioEvents(
+    return subscribeRadioEvents(
       (next) => {
-        receivedInitial = true;
-        window.clearTimeout(fallbackTimer);
         setSnapshot(next);
         setDaemonOnline(true);
       },
-      (connected) => setDaemonOnline(connected)
+      (connected) => {
+        setDaemonOnline(connected);
+        // Listening now, so no change is missed: fetch the current state once.
+        if (connected) loadSnapshotNow();
+      }
     );
-    return () => {
-      window.clearTimeout(fallbackTimer);
-      unsubscribe();
-    };
   }, [loadSnapshotNow]);
+
+  // On launch, show the setup guide once if setup is incomplete and it was never dismissed.
+  useEffect(() => {
+    if (!snapshot || onboardingCheckedRef.current) return;
+    onboardingCheckedRef.current = true;
+    const s = snapshot.settings;
+    const incomplete =
+      !s.hasFishApiKey || s.openaiAuthMode === "none" || !s.spotifyQueueConnected;
+    if (incomplete && !onboardingDismissed()) setOnboardingStep("demo");
+  }, [snapshot]);
+
+  const closeOnboarding = useCallback(() => {
+    try {
+      window.localStorage.setItem(ONBOARDING_DISMISSED_KEY, "true");
+    } catch {
+      // Ignore storage errors
+    }
+    setOnboardingStep(null);
+  }, []);
+
+  const openSetupGuide = useCallback(() => {
+    setSettingsOpen(false);
+    setOnboardingStep("demo");
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         chatInputRef.current?.focus();
-      } else if (e.key === "Escape" && cardSide === "back" && !settingsOpen) {
+      } else if (e.key === "Escape" && cardSide === "back" && !settingsOpen && !onboardingStep) {
         setCardSide("front");
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cardSide, settingsOpen]);
+  }, [cardSide, settingsOpen, onboardingStep]);
 
   const activeTrackId =
     snapshot?.researchProgress?.track.id ?? snapshot?.currentNote?.track.id ?? null;
@@ -659,7 +613,7 @@ export function App() {
         <div className="ll-stack-wrap">
           <div className="ll-paper-card ll-loading-card">
             <span className="ll-hint">
-              {daemonOnline ? "Starting Liner Notes…" : "Couldn’t reach Liner Notes. Retrying…"}
+              {daemonOnline ? "Starting Liner Notes…" : "Couldn’t reach Liner Notes."}
             </span>
             {!daemonOnline && (
               <button className="ll-seg-btn" onClick={loadSnapshotNow}>
@@ -737,10 +691,7 @@ export function App() {
     setSignInBusy(true);
     setSignInError(null);
     try {
-      const { authUrl, openedExternally } = await startChatGptOAuth();
-      if (!openedExternally && authUrl) {
-        window.open(authUrl, "_blank", "noopener,noreferrer");
-      }
+      await startChatGptOAuth();
     } catch {
       setSignInError("Couldn’t start ChatGPT sign-in. Try again.");
     } finally {
@@ -748,10 +699,7 @@ export function App() {
     }
   };
 
-  const openSettings = (focusSpotify = false) => {
-    setOpenSpotifyInSettings(focusSpotify);
-    setSettingsOpen(true);
-  };
+  const openSettings = () => setSettingsOpen(true);
 
   const renderSourcesRow = () => (
     <footer className="ll-card-footer">
@@ -827,10 +775,16 @@ export function App() {
             <Suspense fallback={null}>
               <SettingsModal
                 settings={settings}
-                initialOpenSpotifySetup={openSpotifyInSettings}
                 onClose={closeSettings}
+                onOpenSetupGuide={openSetupGuide}
               />
             </Suspense>
+          ) : onboardingStep ? (
+            <Onboarding
+              snapshot={snapshot}
+              initialStep={onboardingStep}
+              onClose={closeOnboarding}
+            />
           ) : (
           <>
             {/* 1. Top Utility Header (draggable) */}
@@ -843,7 +797,7 @@ export function App() {
                 <button
                   type="button"
                   className="ll-icon-btn"
-                  onClick={() => openSettings(false)}
+                  onClick={openSettings}
                   onMouseEnter={() => {
                     void loadSettingsModal();
                   }}
@@ -911,7 +865,7 @@ export function App() {
                     </div>
                   </div>
                   {!settings.hasFishApiKey && (
-                    <button className="ll-listen-btn" onClick={() => openSettings()}>
+                    <button className="ll-listen-btn" onClick={() => setOnboardingStep("fish")}>
                       Add key
                     </button>
                   )}
@@ -927,7 +881,7 @@ export function App() {
                     </div>
                   </div>
                   {!settings.spotifyQueueConnected && (
-                    <button className="ll-listen-btn" onClick={() => openSettings(true)}>
+                    <button className="ll-listen-btn" onClick={() => setOnboardingStep("spotify")}>
                       Connect
                     </button>
                   )}
