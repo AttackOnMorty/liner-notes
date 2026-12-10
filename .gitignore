@@ -5,3 +5,4 @@ dist/
 src-tauri/target/
 .DS_Store
 *.log
+src-tauri/core/target/
