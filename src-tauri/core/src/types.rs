@@ -168,14 +168,6 @@ pub struct ChatMessage {
     pub created_at: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OpenAiAuthMode {
-    ChatgptOauth,
-    ApiKey,
-    None,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -184,8 +176,6 @@ pub struct AppSettings {
     pub ducking_ratio: f64,
     pub duck_down_ms: u64,
     pub duck_up_ms: u64,
-    pub openai_auth_mode: OpenAiAuthMode,
-    pub has_open_ai_api_key: bool,
     pub has_fish_api_key: bool,
     pub chat_gpt_signed_in: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -318,8 +308,6 @@ mod tests {
             ducking_ratio: 0.6,
             duck_down_ms: 600,
             duck_up_ms: 800,
-            openai_auth_mode: OpenAiAuthMode::ChatgptOauth,
-            has_open_ai_api_key: false,
             has_fish_api_key: true,
             chat_gpt_signed_in: true,
             chat_gpt_email: None,
@@ -328,8 +316,6 @@ mod tests {
         };
         let v = serde_json::to_value(&settings).unwrap();
         assert_eq!(v["voiceId"], "fish_adrian");
-        assert_eq!(v["openaiAuthMode"], "chatgpt_oauth");
-        assert_eq!(v["hasOpenAiApiKey"], false);
         assert_eq!(v["chatGptSignedIn"], true);
         assert!(v.get("chatGptEmail").is_none());
 

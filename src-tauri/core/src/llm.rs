@@ -14,7 +14,6 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::research::jstext::{is_http_url, js_trim, non_empty_str, str_field, truthy};
-pub use crate::types::OpenAiAuthMode as AuthMode;
 
 /// Production API base. Tests point [`OpenAiClient::with_base_url`] at a local server.
 pub const OPENAI_API_BASE: &str = "https://api.openai.com/v1";
@@ -23,11 +22,11 @@ const RESPONSES_TIMEOUT: Duration = Duration::from_secs(50);
 const MODELS_TIMEOUT: Duration = Duration::from_secs(6);
 const MODEL_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 
-/// Supplies the OpenAI bearer token: a ChatGPT OAuth access token, or the API key
-/// fallback. Return an error when neither is available (not signed in).
+/// Supplies the OpenAI bearer token: the ChatGPT OAuth access token. Return an
+/// error when there is none (not signed in).
 #[async_trait]
 pub trait OpenAiCredentials: Send + Sync {
-    async fn bearer(&self) -> anyhow::Result<(String, AuthMode)>;
+    async fn bearer(&self) -> anyhow::Result<String>;
 }
 
 /// The request was cancelled through its [`CancellationToken`].
@@ -53,7 +52,6 @@ pub fn is_aborted(err: &anyhow::Error) -> bool {
 #[derive(Clone)]
 pub struct LlmRequest {
     pub bearer_token: String,
-    pub auth_mode: AuthMode,
     pub instructions: String,
     pub input: String,
     pub enable_web_search: bool,
@@ -66,7 +64,6 @@ impl fmt::Debug for LlmRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LlmRequest")
             .field("bearer_token", &"<redacted>")
-            .field("auth_mode", &self.auth_mode)
             .field("instructions", &self.instructions)
             .field("input", &self.input)
             .field("enable_web_search", &self.enable_web_search)
@@ -105,13 +102,7 @@ struct CachedModel {
 pub struct OpenAiClient {
     http: reqwest::Client,
     base_url: String,
-    model_override: Option<String>,
     cached_model: Mutex<Option<CachedModel>>,
-}
-
-/// The model named in `LINER_NOTES_MODEL`, if it is set and not empty.
-fn model_override(env_value: Option<String>) -> Option<String> {
-    env_value.filter(|m| !m.is_empty())
 }
 
 impl Default for OpenAiClient {
@@ -121,35 +112,23 @@ impl Default for OpenAiClient {
 }
 
 impl OpenAiClient {
-    /// Talks to api.openai.com. `LINER_NOTES_MODEL` in the environment overrides
-    /// model discovery, as in v19.
+    /// Talks to api.openai.com.
     pub fn new() -> Self {
-        let mut client = Self::with_base_url(OPENAI_API_BASE);
-        client.model_override = model_override(std::env::var("LINER_NOTES_MODEL").ok());
-        client
+        Self::with_base_url(OPENAI_API_BASE)
     }
 
-    /// Talks to `base_url` (e.g. `http://127.0.0.1:1234/v1`), with no model override.
+    /// Talks to `base_url` (e.g. `http://127.0.0.1:1234/v1`).
     pub fn with_base_url(base_url: impl Into<String>) -> Self {
         Self {
             http: reqwest::Client::new(),
             base_url: base_url.into().trim_end_matches('/').to_string(),
-            model_override: None,
             cached_model: Mutex::new(None),
         }
     }
 
     /// Picks the best model this token can use from `GET /models`, cached for 30
-    /// minutes per token fingerprint. Falls back to `gpt-4.1` for API keys and
-    /// `gpt-6.2-sol` for ChatGPT sign-in.
-    pub async fn resolve_accessible_model(
-        &self,
-        bearer_token: &str,
-        auth_mode: AuthMode,
-    ) -> String {
-        if let Some(model) = &self.model_override {
-            return model.clone();
-        }
+    /// minutes per token fingerprint. Falls back to `gpt-6.2-sol`.
+    pub async fn resolve_accessible_model(&self, bearer_token: &str) -> String {
         let fingerprint = hex::encode(Sha256::digest(bearer_token.as_bytes()))[..12].to_string();
         {
             let cache = self.cached_model.lock().unwrap();
@@ -169,11 +148,7 @@ impl OpenAiClient {
             return model;
         }
 
-        if auth_mode == AuthMode::ApiKey {
-            "gpt-4.1".to_string()
-        } else {
-            "gpt-6.2-sol".to_string()
-        }
+        "gpt-6.2-sol".to_string()
     }
 
     async fn discover_model(&self, bearer_token: &str) -> Option<String> {
@@ -279,7 +254,7 @@ impl LlmClient for OpenAiClient {
                 tokio::select! {
                     biased;
                     _ = cancel.cancelled() => return Err(Aborted.into()),
-                    m = self.resolve_accessible_model(&req.bearer_token, req.auth_mode) => m,
+                    m = self.resolve_accessible_model(&req.bearer_token) => m,
                 }
             }
         };
@@ -480,14 +455,6 @@ impl SseCollector {
 
 #[cfg(test)]
 mod tests {
-    // RES-01
-    #[test]
-    fn env_model_overrides_only_when_set() {
-        assert_eq!(super::model_override(Some("gpt-5.5".into())).as_deref(), Some("gpt-5.5"));
-        assert_eq!(super::model_override(Some(String::new())), None);
-        assert_eq!(super::model_override(None), None);
-    }
-
     use super::*;
     use std::sync::Arc;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -576,7 +543,6 @@ mod tests {
     fn request(model: Option<&str>, web: bool) -> LlmRequest {
         LlmRequest {
             bearer_token: "fake-token".into(),
-            auth_mode: AuthMode::ChatgptOauth,
             instructions: "Return JSON.".into(),
             input: "Research Vienna".into(),
             enable_web_search: web,
@@ -741,15 +707,11 @@ mod tests {
         let client = OpenAiClient::with_base_url(base);
 
         assert_eq!(
-            client
-                .resolve_accessible_model("tok-a", AuthMode::ChatgptOauth)
-                .await,
+            client.resolve_accessible_model("tok-a").await,
             "gpt-6.2-sol"
         );
         assert_eq!(
-            client
-                .resolve_accessible_model("tok-a", AuthMode::ChatgptOauth)
-                .await,
+            client.resolve_accessible_model("tok-a").await,
             "gpt-6.2-sol"
         );
         assert_eq!(
@@ -757,13 +719,8 @@ mod tests {
             1,
             "second lookup is served from the cache"
         );
-        // A different token misses the cache; a failed lookup falls back by auth mode.
-        assert_eq!(
-            client
-                .resolve_accessible_model("tok-b", AuthMode::ApiKey)
-                .await,
-            "gpt-4.1"
-        );
+        // A different token misses the cache; a failed lookup falls back.
+        assert_eq!(client.resolve_accessible_model("tok-b").await, "gpt-6.2-sol");
         let reqs = recorded.lock().unwrap().clone();
         assert_eq!(reqs.len(), 2);
         assert_eq!(reqs[0].path, "/v1/models");

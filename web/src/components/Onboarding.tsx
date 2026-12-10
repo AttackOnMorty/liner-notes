@@ -202,7 +202,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
     { busy: true } | { busy: false; upcoming?: SpotifyTrack[]; error?: string } | null
   >(null);
 
-  const chatGptDone = settings.chatGptSignedIn || settings.openaiAuthMode === "api_key";
+  const chatGptDone = settings.chatGptSignedIn;
   const fishDone = settings.hasFishApiKey;
   const spotifyDone = settings.spotifyQueueConnected;
   const chatGpt = useBrowserSignIn(chatGptDone, lastError);
@@ -391,9 +391,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
             {renderSignInStatus(
               chatGpt,
               chatGptDone,
-              settings.chatGptSignedIn
-                ? `Signed in${settings.chatGptEmail ? ` as ${settings.chatGptEmail}` : ""}`
-                : "Using your OpenAI API key"
+              `Signed in${settings.chatGptEmail ? ` as ${settings.chatGptEmail}` : ""}`
             )}
           </>
         )}

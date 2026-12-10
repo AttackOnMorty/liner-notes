@@ -22,7 +22,7 @@ use rand::RngCore;
 use sha2::{Digest, Sha256};
 
 pub use chatgpt::{
-    Bearer, ChatGptAuth, ChatGptEndpoints, CHATGPT_REFRESH_MARGIN_MS, DYNAMIC_CLIENT_ID,
+    ChatGptAuth, ChatGptEndpoints, CHATGPT_REFRESH_MARGIN_MS, DYNAMIC_CLIENT_ID,
     OPENAI_AUTHORIZE_URL, OPENAI_RESOURCE, OPENAI_SCOPES, OPENAI_TOKEN_URL,
 };
 pub use loopback::{
@@ -43,8 +43,6 @@ pub mod keys {
     pub const CHATGPT_EXT_AGENT_HOST_ID: &str = "chatgpt_ext_agent_host_id";
     /// The user's own Spotify app client id.
     pub const SPOTIFY_CLIENT_ID: &str = "spotify_client_id";
-    /// The OpenAI API key fallback used when ChatGPT is not signed in.
-    pub const OPENAI_API_KEY: &str = "openai_api_key";
 }
 
 /// The OAuth provider a token belongs to, and the token record itself: the same types

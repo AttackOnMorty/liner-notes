@@ -13,7 +13,7 @@ Errors: a failing command rejects with a plain string message, already user-frie
 | Command | Args | Returns | Replaces |
 |---|---|---|---|
 | `get_snapshot` | – | `RadioSnapshot` | `GET /api/state` |
-| `update_settings` | `patch: Partial<AppSettings> & { openAiApiKey?: string \| null; fishApiKey?: string \| null }` | `AppSettings` | `PATCH /api/settings` |
+| `update_settings` | `patch: Partial<AppSettings> & { fishApiKey?: string \| null }` | `AppSettings` | `PATCH /api/settings` |
 | `play_note` | `id?: string` | `null` | `POST /api/broadcast/play` (Hear) |
 | `stop_listening` | – | `null` | `POST /api/broadcast/stop` |
 | `refresh_current_track` | – | `null` | `POST /api/broadcast/refresh` |

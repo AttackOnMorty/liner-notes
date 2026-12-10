@@ -4,7 +4,7 @@ Source of truth: the Node daemon at API version `2026-12-10-v19` (`server/index.
 
 Definitions used throughout:
 - **trackKey** = `makeTrackKey(artist, name)` (STO-21). Track identity everywhere is the trackKey, not the Spotify id, except for snapshot change detection (POLL-12).
-- **hasAuth** = `settings.openaiAuthMode !== "none"`.
+- **hasAuth** = `settings.chatGptSignedIn` (v19: `openaiAuthMode !== "none"`, which also counted an OpenAI API key).
 - **audio ready for voice** = audio file exists AND `note.voiceId == settings.voiceId` (`RE:468-478`; the speed check was dropped with the speed setting).
 - **speakable tier** = tier `A` or `B` (`RE:297-300`).
 - **friendly(err)** = `toUserFriendlyError` (ERR-01).
@@ -99,7 +99,7 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 - **TRK-25** Hear with an id (API-06) first puts that note on the card: bump seq, cancel settle/queue-refresh/live abort, `currentNote = note`, clear progress and error, emit; unknown id → null (`RE:249-260`).
   Test: `core/src/engine/tests.rs::hear_with_an_id_cancels_live_work_and_shows_it`; `core/src/app/tests.rs::hear_reports_missing_stories_and_plays_the_named_one`
 - **TRK-27** Auth updated: emit, poll queue now; if a live track exists and has no stored note or a `minimal_id` note → forced live track change (0 ms settle, fresh research, no speech) (`RE:285-295`).
-  Test: `core/src/engine/tests.rs::signing_in_upgrades_the_live_minimal_story_at_once_without_speaking`; `core/src/app/tests.rs::settings_changes_emit_and_a_new_api_key_counts_as_sign_in`
+  Test: `core/src/engine/tests.rs::signing_in_upgrades_the_live_minimal_story_at_once_without_speaking`
 - **TRK-28** Refresh: target = live track, else `currentNote.track`, else null; bump seq; `ensurePreparedNote(forceRefresh=true)` with no abort signal (skips cached note and cached fact sheet); never speaks (`RE:1012-1025`, `RP:725`).
   Test: `core/src/engine/tests.rs::refresh_re_researches_from_scratch_and_never_speaks`
 - **TRK-29** All timing values (600, 1600, 6000, 2500, 12 000 ms, 25 s) are injectable for tests (`RE:21-42`, `RE:126`, `T:461-468`).
@@ -215,16 +215,14 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 ## 6. Research pipeline (RES)
 
 ### Model selection
-- **RES-01** Env `SIDEBAND_MODEL`, if set, is the model (`RP:65`).
-  Test: `core/src/llm.rs::env_model_overrides_only_when_set` (the variable is now `LINER_NOTES_MODEL`, renamed from `SIDEBAND_MODEL`)
 - **RES-02** Model cache keyed by first 12 hex of sha256(bearer token), valid 30 min (`RP:67-74`).
   Test: `core/src/llm.rs::resolves_model_from_models_endpoint_and_caches_per_token`
 - **RES-03** `GET https://api.openai.com/v1/models`, bearer, 6000 ms timeout. `models[]` form: candidates = entries with slug and `visibility == "list"` (else all); pick first slug containing `sol` with `web_search_tool_type`, else first with `web_search_tool_type`, else first (`RP:76-106`).
   Test: `core/src/llm.rs::resolves_model_from_models_endpoint_and_caches_per_token`; `core/src/llm.rs::picks_models_like_v19`
 - **RES-04** `data[]` form: first present of `gpt-5.2, gpt-5.1, gpt-5, gpt-4.1, gpt-4o` (`RP:108-116`).
   Test: `core/src/llm.rs::picks_models_like_v19`
-- **RES-05** Otherwise (or on error): `gpt-4.1` for API key, `gpt-6.2-sol` for ChatGPT (`RP:118-122`).
-  Test: `core/src/llm.rs::picks_models_like_v19`
+- **RES-05** Otherwise (or on error): `gpt-6.2-sol` (`RP:118-122`; v19 used `gpt-4.1` for an API key).
+  Test: `core/src/llm.rs::picks_models_like_v19`; `core/src/llm.rs::resolves_model_from_models_endpoint_and_caches_per_token`
 - **RES-06** HTTP 400 whose body contains `model_not_found` clears the model cache (`RP:197-199`).
   Test: `core/src/llm.rs::stream_error_event_and_http_error_become_errors`
 - **RES-07** `reasoning: {effort:"low"}` unless model (lowercased) starts with `gpt-4o`, `gpt-4.1` or `gpt-4-` (`RP:125-131`, `RP:169-171`).
@@ -350,8 +348,8 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: `core/src/engine/tests.rs::two_hear_presses_share_one_voicing`; `core/src/engine/tests.rs::hear_has_no_gates_and_needs_a_fish_key`
 - **TTS-16** Fish test line (onboarding): synthesize `VOICE_PREVIEW_SAMPLE` (`IX:30-31`) in the settings voice; null → error `Connect Fish Audio in Settings to hear the voice.`; else play it without ducking and return `{durationSec}` (`IX:592-614`).
   Test: `core/src/tts.rs::preview_uses_the_sample_line`; `core/src/app/tests.rs::fish_test_line_plays_without_ducking_or_says_the_key_is_missing`
-- **TTS-17** Fish key = setting `fish_api_key`, else env `FISH_API_KEY` (`DB:296-298`).
-  Test: `core/src/glue.rs::fish_key_provider_reads_the_current_key`; `core/src/glue.rs::env_fallback_only_fills_missing_api_keys`
+- **TTS-17** Fish key = the saved `fish_api_key` (`DB:296-298`; v19 also read env `FISH_API_KEY`, dropped).
+  Test: `core/src/glue.rs::fish_key_provider_reads_the_current_key`
 
 ## 8. Storage (STO)
 
@@ -377,25 +375,23 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: `core/src/store.rs::store_saves_and_reads_broadcasts`; `core/src/engine/tests.rs::boot_shows_the_newest_stored_story`
 - **STO-12** Chat page: latest N for a track by `created_at DESC, rowid DESC`, returned oldest-first (`DB:256-258`, `DB:526-542`).
   Test: `core/src/store.rs::store_chat_returns_latest_n_in_ascending_order` (ported from vitest T:237)
-- **STO-13** Settings keys: `app_settings` (JSON), `spotify_client_id`, `openai_api_key`, `fish_api_key`, `chatgpt_dynamic_client_id`, `chatgpt_ext_agent_host_id` (`DB:285-305`, `DB:310`, `DB:341-351`, `CA:51-54`, `CA:70-71`, `CA:122`).
+- **STO-13** Settings keys: `app_settings` (JSON), `spotify_client_id`, `fish_api_key`, `chatgpt_dynamic_client_id`, `chatgpt_ext_agent_host_id` (`DB:285-305`, `DB:310`, `DB:341-351`, `CA:51-54`, `CA:70-71`, `CA:122`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens`; `core/src/glue.rs::token_store_keeps_secrets_in_the_secret_store_and_ids_in_settings`
 - **STO-14** Defaults: `voiceId "fish_adrian"`, `duckingEnabled true`, `duckingRatio 0.65`, `duckDownMs 600`, `duckUpMs 800` (`DB:37-49`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens` (ported from vitest T:47)
 - **STO-15** Read settings: stored `voiceId` not in presets → default voice (`DB:322-334`). A stored `voiceSpeed` from v19 is ignored.
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens` (ported from vitest T:62-68)
-- **STO-16** Derived settings: `openaiAuthMode = "chatgpt_oauth"` if a ChatGPT token row exists, else `"api_key"` if an OpenAI key exists, else `"none"`; `hasOpenAiApiKey`, `hasFishApiKey`, `chatGptSignedIn` (row exists), `chatGptEmail`, `spotifyQueueConnected` (Spotify row exists), `spotifyClientId = token.clientId || setting spotify_client_id` (`DB:314-342`).
+- **STO-16** Derived settings: `hasFishApiKey`, `chatGptSignedIn` (row exists), `chatGptEmail`, `spotifyQueueConnected` (Spotify row exists), `spotifyClientId = token.clientId || setting spotify_client_id` (`DB:314-342`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens` (ported from vitest T:77-87)
 - **STO-17** Update settings persists exactly `voiceId, duckingEnabled, duckingRatio, duckDownMs, duckUpMs` (patch value ?? current) into `app_settings`; other fields ignored; **no range validation or clamping** (UI slider limits ratio to 0.2–1.0 step 0.05, `web/src/components/SettingsModal.tsx:186-195`) (`DB:345-364`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens`; `core/src/store.rs::store_settings_are_clamped`. Differs from v19: the Rust store clamps to the UI ranges (store port decision)
 - **STO-18** `spotifyClientId` in a patch: non-empty → store trimmed; empty/null → delete (`DB:347-353`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens`
-- **STO-19** OpenAI key: falsy → delete, else store trimmed. Fish key: empty after trim → delete, else store trimmed (`DB:288-306`).
+- **STO-19** Fish key: empty after trim → delete, else store trimmed (`DB:288-306`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens`; `core/src/secrets.rs::secrets_api_keys_are_trimmed_and_blank_deletes` (ported from vitest T:69-73)
-- **STO-20** OpenAI key = setting `openai_api_key`, else env `OPENAI_API_KEY` (`DB:284-286`).
-  Test: `core/src/glue.rs::env_fallback_only_fills_missing_api_keys`
 - **STO-21** `normalizeTrackTitle`: strip ` - [YEAR ]Remaster(ed)|Live[ at…]|Mono|Stereo|Single Version|Radio Edit|Album Version|Deluxe[ Edition]|Bonus Track…` suffix; strip `(feat./ft./with …)`; strip `([YEAR ]remaster…/deluxe/mono/stereo/radio edit/single version…)`; collapse spaces; empty result → original trimmed. `makeTrackKey = lower(first comma-separated artist) + "::" + lower(clean title)` (`DB:51-64`).
   Test: `core/src/keys.rs::strips_edition_noise_and_featured_artists`; `core/src/keys.rs::keys_on_primary_artist_and_clean_title` (ported from vitest T:196-200)
-- **STO-22** Secrets are: ChatGPT and Spotify access/refresh tokens, `openai_api_key`, `fish_api_key` (brief: Keychain in Rust) (`DB:124-133`, `DB:284-306`).
+- **STO-22** Secrets are: ChatGPT and Spotify access/refresh tokens and `fish_api_key` (brief: Keychain in Rust) (`DB:124-133`, `DB:284-306`).
   Test: `core/src/secrets.rs::secrets_oauth_tokens_round_trip_per_provider`; `core/src/secrets.rs::secrets_api_keys_are_trimmed_and_blank_deletes`; `core/src/glue.rs::token_store_keeps_secrets_in_the_secret_store_and_ids_in_settings`; `core/src/store.rs::store_migrates_legacy_data_once_without_touching_it`
 
 ## 9. Sign-ins (AUTH)
@@ -427,18 +423,14 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: `core/src/auth.rs::decodes_jwt_payload_without_padding`; `core/src/auth/chatgpt.rs::persists_and_reuses_the_issued_client_id`
 - **AUTH-13** Saved: access, refresh, `expiresAt = now + expires_in×1000` (if given), effective client id, email, `raw_json {"scope": …}`; then auth-updated (TRK-27) and page "Signed in" / "ChatGPT is connected[ (email)]. You can close this tab and return to Liner Notes." (`CA:159-170`, `IX:681-691`).
   Test: `core/src/auth/chatgpt.rs::persists_and_reuses_the_issued_client_id`; `core/src/auth/loopback.rs::listener_receives_the_callback_serves_the_page_and_closes`
-- **AUTH-14** Bearer: token row present → if `expiresAt − now < 120 000 ms` and refresh token → refresh (single-flight; client id = row || stored dynamic id || `dynamic_agent_client`); else if not expired → access token, mode `chatgpt_oauth` (`CA:175-204`).
-  Test: `core/src/auth/chatgpt.rs::refreshes_when_close_to_expiry`; `core/src/glue.rs::credentials_come_from_the_chatgpt_sign_in_or_the_api_key`
+- **AUTH-14** Bearer: token row present → if `expiresAt − now < 120 000 ms` and refresh token → refresh (single-flight; client id = row || stored dynamic id || `dynamic_agent_client`); else if not expired → access token; otherwise none (not signed in) (`CA:175-211`).
+  Test: `core/src/auth/chatgpt.rs::refreshes_when_close_to_expiry`; `core/src/glue.rs::credentials_come_from_the_chatgpt_sign_in`
 - **AUTH-15** Refresh: form `grant_type=refresh_token, client_id, refresh_token, resource`; 8000 ms; non-2xx → `Refresh failed (<status>)`; saves new access, refresh (or old one), new expiry, client id, keeps email (`CA:223-263`).
   Test: `core/src/auth/chatgpt.rs::refreshes_when_close_to_expiry`
-- **AUTH-16** Refresh failure: `(400)`/`(401)` → delete the ChatGPT token (signed out) and fall to API key; other errors → old token if not yet expired, else fall to API key (`CA:193-200`).
-  Test: `core/src/auth/chatgpt.rs::rejected_refresh_signs_out_and_falls_back_to_the_api_key`; `core/src/auth/chatgpt.rs::failed_refresh_keeps_an_unexpired_token_and_expired_tokens_are_skipped`
-- **AUTH-17** API-key mode: no usable OAuth token and an OpenAI key → `{token: key, mode:"api_key"}`; neither → null (`CA:206-211`).
-  Test: `core/src/auth/chatgpt.rs::rejected_refresh_signs_out_and_falls_back_to_the_api_key`; `core/src/glue.rs::credentials_come_from_the_chatgpt_sign_in_or_the_api_key`
+- **AUTH-16** Refresh failure: `(400)`/`(401)` → delete the ChatGPT token (signed out); other errors → old token if not yet expired, else none (`CA:193-200`).
+  Test: `core/src/auth/chatgpt.rs::rejected_refresh_signs_out`; `core/src/auth/chatgpt.rs::failed_refresh_keeps_an_unexpired_token_and_expired_tokens_are_skipped`
 - **AUTH-18** Sign-out deletes only the ChatGPT token row (client id and host id stay); emit (`CA:265-267`, `IX:706-711`).
   Test: `core/src/app/tests.rs::signing_out_and_disconnecting_update_the_snapshot`
-- **AUTH-19** Saving a non-empty OpenAI key via settings triggers auth-updated (TRK-27) (`IX:531-535`).
-  Test: `core/src/app/tests.rs::settings_changes_emit_and_a_new_api_key_counts_as_sign_in`
 
 ### Spotify
 - **AUTH-20** Start: client id required after trim, else error `Paste your Spotify Client ID to continue.`; store as `spotify_client_id`; open the authorize URL; return `{authUrl, callbackUrl, openedExternally}` (`IX:714-733`).
@@ -493,8 +485,8 @@ Each HTTP route becomes a Tauri command; the SSE stream becomes an event. Inputs
   Test: `core/src/engine/tests.rs::subscribers_get_the_current_snapshot_then_only_changes`
 - **API-02** `GET /api/events` → stream of `RadioSnapshot`; first value sent on subscribe; every engine emit produces a value; identical consecutive payloads are skipped (`IX:373-397`, `IX:465-492`, `RE:140-147`, `RE:174-177`).
   Test: `core/src/engine/tests.rs::subscribers_get_the_current_snapshot_then_only_changes`
-- **API-03** `PATCH /api/settings` in `Partial<AppSettings> & {openAiApiKey?: string|null, fishApiKey?: string|null}` → `AppSettings`. Keys applied when not `undefined`, then STO-17/18; non-empty `openAiApiKey` → auth-updated, else emit (`IX:520-538`).
-  Test: `core/src/app/tests.rs::settings_changes_emit_and_a_new_api_key_counts_as_sign_in`
+- **API-03** `PATCH /api/settings` in `Partial<AppSettings> & {fishApiKey?: string|null}` → `AppSettings`. The key is applied when not `undefined`, then STO-17/18; then emit (`IX:520-538`).
+  Test: `core/src/app/tests.rs::settings_changes_emit`
 - **API-06** `POST /api/broadcast/play {id?}` → `{ok:true, id}`; with id it first does select (TRK-25, which cancels pending live work), without id uses `currentNote`; none → `No broadcast note selected` (404). Playback is started, not awaited (`IX:557-567`).
   Test: `core/src/app/tests.rs::hear_reports_missing_stories_and_plays_the_named_one`
 - **API-07** `POST /api/broadcast/stop` → `{ok:true}` after DUCK-19 completes (`IX:569-573`).
@@ -574,6 +566,7 @@ Exist only because of the HTTP daemon; no tests needed.
 - osascript one-shot and `pgrep` fallbacks, non-darwin path, the JXA worker process and its lifecycle (`SB:12-174`, `SB:230-369`, `SB:421-442`, `SB:496-567`, `SB:578-583`, `SB:595-603`): replaced by in-process Apple Events. The rules they implement (POLL-05..11) are ported.
 - Segues, removed on 2026-12-11: the `prevContext` prompt clause and `usedSegue`, `segueFrom` on notes and its column, the segue label, stale-segue re-research (live and lookahead) and its auto-speak (v19 SPK-06), and `prevLiveNote` (v19 TRK-15). The 12 s dwell stays for recent categories (LOOK-13).
 - Features with no screen in the app, removed on 2026-12-11: browsing past stories (`POST /api/broadcast/select` as its own command, `recentNotes` in the snapshot and the recent-notes query, `DB:241-250`), return to live (`POST /api/broadcast/live`, `RE:262-280`), and re-voicing the card in another voice or speed (`POST /api/broadcast/resynth`, `RE:1053-1078`). The select step stays inside Hear (TRK-25).
+- OpenAI API key sign-in, removed on 2026-12-11: `openai_api_key`, `openaiAuthMode`, `hasOpenAiApiKey`, the bearer's API key fallback (`CA:206-211`), auth-updated on saving a key (`IX:531-535`), and the environment fallbacks (`OPENAI_API_KEY`, `FISH_API_KEY`, `SIDEBAND_MODEL`). ChatGPT sign-in is the only way in. Migration does not carry over a v19 OpenAI key.
 - Voice settings, removed on 2026-12-11: the voice preview (`POST /api/voice/preview`, API-10) and the speed setting (`voiceSpeed`). There is one voice, so Settings no longer shows a Voice section; speed is always 1.
 - Unused code: `SpotifyBridge.control` (no route) (`SB:586-604`); `RadioEngine.triggerTellMeNow` (no route) (`RE:1027-1051`); the pipeline `mode` parameter (never read) (`RP:682`); `sentenceTimings` (never filled) (`SB:807`, `SB:868`).
 
@@ -586,14 +579,14 @@ Exist only because of the HTTP daemon; no tests needed.
 5. **Stale segue and auth:** lookahead treats a mismatched segue as stale even without auth (`RE:523-525`); live paths require auth (`RE:690-692`, `RE:933-935`).
 6. **Hear cancels pending live work:** the UI always sends `id`, so play runs `selectNoteById`, which bumps the sequence and cancels the settle wait, live abort and pending queue refresh (`IX:559`, `RE:253-254`, `web/src/App.tsx:698`).
 7. **Fish 401 is reported as a ChatGPT session expiry:** the `401` check precedes the `fish audio` check (`IX:173` vs `IX:179`).
-8. **`openaiAuthMode` says `chatgpt_oauth` while unusable:** any ChatGPT token row counts (`DB:318-320`), even expired with no refresh token, while the bearer falls back to the API key or none (`CA:201-211`).
+8. **Signed in while unusable:** any ChatGPT token row counts (`DB:318-320`), even expired with no refresh token, while the bearer returns none (`CA:201-211`). (Since 2026-12-11 this is `chatGptSignedIn`; `openaiAuthMode` was removed.)
 9. **Pending OAuth expiry:** ChatGPT's 15-min limit is only enforced when a new sign-in starts (`CA:82-84`), not at callback (`CA:114-118`); Spotify pending states never expire (`SQ:43-48`).
 10. **Redirect port:** Spotify's redirect URI is fixed to `127.0.0.1:47821` and registered by the user in their Spotify app (`web/src/components/SettingsModal.tsx:21`, `IX:721`), so the temporary listener must bind exactly that port and path. ChatGPT's callback is also on 47821 (`IX:648`); whether the issued `oaiapp_…` client id is tied to that redirect URI is unknown, so keep 47821 there too.
 11. **"Ready before it started" is not enforced in Scene A:** a cached note is spoken at any position up to 72% of the song (`RE:702-713`), and Scene A may first spend seconds voicing a cached note that lacks audio before speaking it (`RE:726-762`, `RE:775-777`).
 12. **Ungrounded fallback:** if `lines` yield no grounded sentence but the model also returned a flat `script`, that unverified text is used (`RP:585-593`).
 13. **Palette seed differs:** researched notes hash `trackKey` (`RP:804`, `RP:989`); minimal notes hash `"${artist}:${cleanTitle}"` (`RP:526`).
 14. **Tier D** is in the type (`TY:1`) but never produced; the UI special-cases only C (`web/src/App.tsx:1091`).
-15. **Env fallbacks** `OPENAI_API_KEY`, `FISH_API_KEY`, `SIDEBAND_MODEL` (`DB:285`, `DB:297`, `RP:65`) are dev conveniences; port or drop needs a decision.
+15. *(Decided: dropped on 2026-12-11.)* **Env fallbacks** `OPENAI_API_KEY`, `FISH_API_KEY`, `SIDEBAND_MODEL` (`DB:285`, `DB:297`, `RP:65`) are dev conveniences; port or drop needs a decision.
 16. **Removed-voice fallback** (`DB:322-334`) is partly old-data compatibility (the vitest names a removed Kokoro voice, `T:62`) and partly validation; listed as ported (STO-15).
 17. **Pre-duck vs ready:** pre-duck needs only an audio file for the next note (`RE:423`), while up-next "ready" needs audio in the current voice/speed (`RE:531`).
 18. **Refresh drops `raw_json`** on a ChatGPT token refresh (`CA:252-260`); harmless but differs from the sign-in record.
@@ -609,14 +602,14 @@ Every open question above keeps v19's behaviour on purpose; nothing was "fixed" 
 5. Moot: segues were removed on 2026-12-11.
 6. Kept: `play_note` with an id selects first, which cancels pending live work (`AppCore::play_note`).
 7. Kept: a Fish 401 reads as a ChatGPT session expiry (`core/src/errors.rs::fish_401_reads_as_an_expired_chatgpt_session_like_v19`, `core/src/engine/tests.rs::errors_are_set_and_cleared_where_v19_did`).
-8. Kept: any ChatGPT token row reports `chatgpt_oauth` (STO-16).
+8. Kept: any ChatGPT token row reports signed in (`chatGptSignedIn`, STO-16).
 9. Kept: the 15-minute ChatGPT limit is checked only when a new sign-in starts; Spotify states never expire.
 10. The listener binds 127.0.0.1:47821 for both providers (AUTH-07, AUTH-22).
 11. Kept: Scene A speaks a cached story anywhere up to 72% of the song, and may voice it first (`core/src/engine/tests.rs::a_cached_story_without_audio_is_voiced_then_spoken`, `…::auto_speech_needs_playing_and_the_first_72_percent`).
 12. Kept: the flat `script` fallback in grounded assembly.
 13. Kept: the two palette seeds.
 14. Kept: tier D exists in the type and is never spoken (`core/src/engine/tests.rs::tier_c_and_d_stories_are_never_spoken_automatically`).
-15. Kept: `OPENAI_API_KEY` and `FISH_API_KEY` fill in when no key is saved (`EnvKeyFallback`, `core/src/glue.rs::env_fallback_only_fills_missing_api_keys`); `LINER_NOTES_MODEL` (was `SIDEBAND_MODEL`) still overrides the model.
+15. Dropped on 2026-12-11: the `OPENAI_API_KEY` / `FISH_API_KEY` environment fallbacks and the `SIDEBAND_MODEL` override.
 16. Kept: an unknown stored voice falls back to the default voice.
 17. Kept: pre-duck needs only an audio file, not one in the current voice (`core/src/engine/tests.rs::the_music_is_pre_ducked_1_6s_before_a_prepared_next_song`).
 18. Kept: a ChatGPT refresh drops `raw_json`.

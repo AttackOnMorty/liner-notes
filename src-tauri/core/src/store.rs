@@ -2,9 +2,9 @@
 //! `<data dir>/liner-notes.sqlite`. Port of server/db.ts. Tokens and API keys are
 //! not stored here; they live in a [`SecretStore`] (the Keychain).
 
-use crate::secrets::{OAuthProvider, SecretStore, FISH_API_KEY, OPENAI_API_KEY};
+use crate::secrets::{OAuthProvider, SecretStore, FISH_API_KEY};
 use crate::types::{
-    AppSettings, BroadcastNote, ChatMessage, ChatSource, OpenAiAuthMode, SpotifyTrack,
+    AppSettings, BroadcastNote, ChatMessage, ChatSource, SpotifyTrack,
     VerifiedFact, VoiceId,
 };
 use anyhow::{Context, Result};
@@ -25,6 +25,8 @@ pub const APP_SETTINGS_KEY: &str = "app_settings";
 pub const SPOTIFY_CLIENT_ID_KEY: &str = "spotify_client_id";
 pub const CHATGPT_DYNAMIC_CLIENT_ID_KEY: &str = "chatgpt_dynamic_client_id";
 pub const LEGACY_MIGRATED_AT_KEY: &str = "legacy_migrated_at";
+/// v19's OpenAI API key. That sign-in mode was removed, so the key is not carried over.
+const LEGACY_OPENAI_API_KEY: &str = "openai_api_key";
 
 /// Limits the engine uses (db.ts defaults).
 pub const CHAT_HISTORY_LIMIT: usize = 30;
@@ -119,8 +121,6 @@ pub struct SettingsPatch {
     pub duck_up_ms: Option<u64>,
     #[serde(default, deserialize_with = "present")]
     pub spotify_client_id: Option<Option<String>>,
-    #[serde(default, deserialize_with = "present")]
-    pub open_ai_api_key: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
     pub fish_api_key: Option<Option<String>>,
 }
@@ -248,14 +248,6 @@ impl Store {
 
         let chatgpt = secrets.oauth_token(OAuthProvider::Chatgpt)?;
         let spotify = secrets.oauth_token(OAuthProvider::Spotify)?;
-        let has_api_key = secrets.openai_api_key()?.is_some();
-        let openai_auth_mode = if chatgpt.is_some() {
-            OpenAiAuthMode::ChatgptOauth
-        } else if has_api_key {
-            OpenAiAuthMode::ApiKey
-        } else {
-            OpenAiAuthMode::None
-        };
         let spotify_client_id = match spotify
             .as_ref()
             .and_then(|t| t.client_id.clone())
@@ -281,8 +273,6 @@ impl Store {
             ),
             duck_down_ms: ms("duckDownMs", DEFAULT_DUCK_DOWN_MS),
             duck_up_ms: ms("duckUpMs", DEFAULT_DUCK_UP_MS),
-            openai_auth_mode,
-            has_open_ai_api_key: has_api_key,
             has_fish_api_key: secrets.fish_api_key()?.is_some(),
             chat_gpt_signed_in: chatgpt.is_some(),
             chat_gpt_email: chatgpt.and_then(|t| t.email),
@@ -291,16 +281,13 @@ impl Store {
         })
     }
 
-    /// Applies `patch` (API keys go to `secrets`, the Spotify client id and the
+    /// Applies `patch` (the Fish key goes to `secrets`, the Spotify client id and the
     /// preferences to settings) and returns the resulting settings.
     pub fn update_settings(
         &self,
         patch: &SettingsPatch,
         secrets: &dyn SecretStore,
     ) -> Result<AppSettings> {
-        if let Some(key) = &patch.open_ai_api_key {
-            secrets.set_openai_api_key(key.as_deref())?;
-        }
         if let Some(key) = &patch.fish_api_key {
             secrets.set_fish_api_key(key.as_deref())?;
         }
@@ -689,20 +676,20 @@ fn copy_legacy_rows(
     secrets: &dyn SecretStore,
     report: &mut MigrationReport,
 ) -> Result<()> {
-    // Secrets first: API keys from the old settings table, then OAuth tokens.
+    // Secrets first: the Fish key from the old settings table, then OAuth tokens.
     let settings: Vec<(String, String)> = legacy
         .prepare("SELECT key, value FROM settings")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let mut plain_settings = Vec::new();
     for (key, value) in settings {
-        if key == OPENAI_API_KEY || key == FISH_API_KEY {
+        if key == FISH_API_KEY {
             let value = value.trim();
             if !value.is_empty() && secrets.get(&key)?.is_none() {
                 secrets.set(&key, value)?;
                 report.api_keys += 1;
             }
-        } else if key != LEGACY_MIGRATED_AT_KEY {
+        } else if key != LEGACY_MIGRATED_AT_KEY && key != LEGACY_OPENAI_API_KEY {
             plain_settings.push((key, value));
         }
     }
@@ -899,7 +886,7 @@ mod tests {
         assert_eq!(initial.ducking_ratio, 0.65);
         assert!(initial.ducking_enabled);
         assert_eq!((initial.duck_down_ms, initial.duck_up_ms), (600, 800));
-        assert_eq!(initial.openai_auth_mode, OpenAiAuthMode::None);
+        assert!(!initial.chat_gpt_signed_in);
 
         let patch: SettingsPatch = serde_json::from_value(serde_json::json!({
             "voiceId": "fish_adrian",
@@ -936,12 +923,6 @@ mod tests {
         assert!(set_fish("fish-test-key".into()).has_fish_api_key);
         assert!(!set_fish(serde_json::Value::Null).has_fish_api_key);
 
-        let openai: SettingsPatch =
-            serde_json::from_value(serde_json::json!({ "openAiApiKey": "sk-test" })).unwrap();
-        let with_key = db.update_settings(&openai, &secrets).unwrap();
-        assert!(with_key.has_open_ai_api_key);
-        assert_eq!(with_key.openai_auth_mode, OpenAiAuthMode::ApiKey);
-
         secrets
             .save_oauth_token(&OAuthTokenRecord {
                 provider: OAuthProvider::Chatgpt,
@@ -956,7 +937,6 @@ mod tests {
             .unwrap();
         let after_auth = db.get_settings(&secrets).unwrap();
         assert!(after_auth.chat_gpt_signed_in);
-        assert_eq!(after_auth.openai_auth_mode, OpenAiAuthMode::ChatgptOauth);
         assert_eq!(
             after_auth.chat_gpt_email.as_deref(),
             Some("listener@example.com")
@@ -1000,7 +980,6 @@ mod tests {
         let s = db.update_settings(&down, &secrets).unwrap();
         assert_eq!(s.duck_down_ms, 400);
         assert_eq!(s.ducking_ratio, 1.0);
-        assert!(s.has_open_ai_api_key);
 
         // The dynamic client id is a setting, not a secret.
         assert_eq!(db.chatgpt_dynamic_client_id().unwrap(), None);
@@ -1406,7 +1385,7 @@ mod tests {
                 fact_sheets: 1,
                 chat_messages: 3,
                 oauth_tokens: 1,
-                api_keys: 2,
+                api_keys: 1,
                 audio_files: 1,
             }
         );
@@ -1416,10 +1395,7 @@ mod tests {
             secrets.fish_api_key().unwrap().as_deref(),
             Some("fish-legacy-key")
         );
-        assert_eq!(
-            secrets.openai_api_key().unwrap().as_deref(),
-            Some("sk-legacy")
-        );
+        assert_eq!(secrets.get(LEGACY_OPENAI_API_KEY).unwrap(), None, "the OpenAI key is dropped");
         let token = secrets
             .oauth_token(OAuthProvider::Chatgpt)
             .unwrap()
@@ -1430,7 +1406,7 @@ mod tests {
         assert_eq!(token.email.as_deref(), Some("listener@example.com"));
         assert_eq!(token.raw_json.as_deref(), Some("{\"scope\":\"openid\"}"));
         assert_eq!(store.get_setting(FISH_API_KEY).unwrap(), None);
-        assert_eq!(store.get_setting(OPENAI_API_KEY).unwrap(), None);
+        assert_eq!(store.get_setting(LEGACY_OPENAI_API_KEY).unwrap(), None);
         let raw_db = fs::read(new_dir.join(DB_FILE_NAME)).unwrap();
         assert!(!raw_db
             .windows(b"legacy-access".len())

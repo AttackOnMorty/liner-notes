@@ -521,7 +521,7 @@ export function App() {
     onboardingCheckedRef.current = true;
     const s = snapshot.settings;
     const incomplete =
-      !s.hasFishApiKey || s.openaiAuthMode === "none" || !s.spotifyQueueConnected;
+      !s.hasFishApiKey || !s.chatGptSignedIn || !s.spotifyQueueConnected;
     if (incomplete && !onboardingDismissed()) setOnboardingStep("demo");
   }, [snapshot]);
 
@@ -635,7 +635,7 @@ export function App() {
     chatMessages,
   } = snapshot;
   const needsSetup =
-    (settings.openaiAuthMode === "none" ||
+    (!settings.chatGptSignedIn ||
       !settings.hasFishApiKey ||
       !settings.spotifyQueueConnected) &&
     !currentNote;
@@ -726,7 +726,7 @@ export function App() {
               )}
             </React.Fragment>
           ))
-        ) : settings.openaiAuthMode === "none" ? (
+        ) : !settings.chatGptSignedIn ? (
           <button
             type="button"
             className="ll-source-action"
@@ -839,12 +839,12 @@ export function App() {
                   <div>
                     <div className="ll-step-title">1. Sign in with ChatGPT</div>
                     <div className="ll-hint ll-step-hint">
-                      {settings.openaiAuthMode !== "none"
+                      {settings.chatGptSignedIn
                         ? "✓ Signed in"
                         : "Finds each song’s story and answers your questions"}
                     </div>
                   </div>
-                  {settings.openaiAuthMode === "none" && (
+                  {!settings.chatGptSignedIn && (
                     <button
                       className="ll-listen-btn"
                       disabled={signInBusy}

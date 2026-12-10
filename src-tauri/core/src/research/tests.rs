@@ -1,5 +1,5 @@
 use super::*;
-use crate::llm::{Aborted, AuthMode, LlmResponse};
+use crate::llm::{Aborted, LlmResponse};
 use async_trait::async_trait;
 use serde_json::json;
 use std::collections::VecDeque;
@@ -408,9 +408,9 @@ struct FakeCreds(bool);
 
 #[async_trait]
 impl OpenAiCredentials for FakeCreds {
-    async fn bearer(&self) -> anyhow::Result<(String, AuthMode)> {
+    async fn bearer(&self) -> anyhow::Result<String> {
         if self.0 {
-            Ok(("secret-token".into(), AuthMode::ChatgptOauth))
+            Ok("secret-token".into())
         } else {
             anyhow::bail!("not signed in")
         }

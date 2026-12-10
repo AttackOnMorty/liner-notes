@@ -70,7 +70,7 @@ impl ChatService {
             .store
             .get_chat_messages(&note.track_key, CHAT_CONTEXT_MESSAGES)?;
 
-        let Some((token, auth_mode)) = creds else {
+        let Some(token) = creds else {
             let content = if note.verified_facts.is_empty() {
                 format!(
                     "No extra notes on file for \"{}\" yet. Sign in with ChatGPT in Settings to look up more about this track.",
@@ -125,7 +125,6 @@ impl ChatService {
             .llm
             .respond(LlmRequest {
                 bearer_token: token,
-                auth_mode,
                 instructions: CHAT_SYSTEM_PROMPT.to_string(),
                 input: prompt,
                 enable_web_search: true,

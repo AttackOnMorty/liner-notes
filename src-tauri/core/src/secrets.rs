@@ -1,8 +1,7 @@
-//! Secrets (OAuth tokens and API keys) live in the macOS Keychain, not in SQLite.
+//! Secrets (OAuth tokens and the Fish API key) live in the macOS Keychain, not in SQLite.
 //!
 //! What counts as a secret: OAuth access/refresh tokens (they grant access to the
-//! user's ChatGPT and Spotify accounts) and the OpenAI and Fish API keys (they bill
-//! the user). Client ids (the Spotify client id, the ChatGPT dynamic client id) are
+//! user's ChatGPT and Spotify accounts) and the Fish API key (it bills the user). Client ids (the Spotify client id, the ChatGPT dynamic client id) are
 //! public OAuth identifiers that appear in authorization URLs, so they stay in the
 //! settings table (see `Store`).
 
@@ -14,7 +13,6 @@ use std::sync::Mutex;
 /// Keychain service name every item is stored under.
 pub const KEYCHAIN_SERVICE: &str = "Liner Notes";
 
-pub const OPENAI_API_KEY: &str = "openai_api_key";
 pub const FISH_API_KEY: &str = "fish_api_key";
 
 /// String values by key. Implementations must be cheap to read repeatedly:
@@ -41,15 +39,6 @@ pub trait SecretStore: Send + Sync {
 
     fn delete_oauth_token(&self, provider: OAuthProvider) -> Result<()> {
         self.delete(provider.secret_key())
-    }
-
-    fn openai_api_key(&self) -> Result<Option<String>> {
-        non_empty(self.get(OPENAI_API_KEY)?)
-    }
-
-    /// `None` or a blank key removes it; otherwise the trimmed key is stored.
-    fn set_openai_api_key(&self, key: Option<&str>) -> Result<()> {
-        set_or_delete(self, OPENAI_API_KEY, key)
     }
 
     fn fish_api_key(&self) -> Result<Option<String>> {
@@ -256,9 +245,8 @@ mod tests {
         s.set_fish_api_key(Some("   ")).unwrap();
         assert_eq!(s.fish_api_key().unwrap(), None);
 
-        s.set_openai_api_key(Some("sk-test")).unwrap();
-        assert_eq!(s.openai_api_key().unwrap().as_deref(), Some("sk-test"));
-        s.set_openai_api_key(None).unwrap();
-        assert_eq!(s.openai_api_key().unwrap(), None);
+        s.set_fish_api_key(Some("fish-key")).unwrap();
+        s.set_fish_api_key(None).unwrap();
+        assert_eq!(s.fish_api_key().unwrap(), None);
     }
 }

@@ -62,7 +62,7 @@ use crate::secrets::SecretStore;
 use crate::store::{Store, CHAT_HISTORY_LIMIT};
 use crate::tts::Tts;
 use crate::types::{
-    AppSettings, BroadcastNote, FactCategory, OpenAiAuthMode, PlayerState, RadioSnapshot,
+    AppSettings, BroadcastNote, FactCategory, PlayerState, RadioSnapshot,
     ResearchPhase, ResearchProgress, SourceMode, SpotifyState, SpotifyTrack, StoryTier,
     UpNextItem, UpNextStatus, VoiceId,
 };
@@ -272,7 +272,7 @@ fn is_speakable(tier: StoryTier) -> bool {
 }
 
 fn has_auth(settings: &AppSettings) -> bool {
-    settings.openai_auth_mode != OpenAiAuthMode::None
+    settings.chat_gpt_signed_in
 }
 
 /// JavaScript `a || b` on durations: zero falls through.
@@ -1720,8 +1720,6 @@ fn placeholder_snapshot() -> RadioSnapshot {
             ducking_ratio: 0.65,
             duck_down_ms: 600,
             duck_up_ms: 800,
-            openai_auth_mode: OpenAiAuthMode::None,
-            has_open_ai_api_key: false,
             has_fish_api_key: false,
             chat_gpt_signed_in: false,
             chat_gpt_email: None,

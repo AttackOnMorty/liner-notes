@@ -114,7 +114,7 @@ impl AppCore {
     /// data once, then starts polling Spotify and the queue.
     #[cfg(target_os = "macos")]
     pub async fn start(config: AppConfig) -> anyhow::Result<Arc<AppCore>> {
-        use crate::glue::{fish_api_key_provider, AppTokenStore, EnvKeyFallback};
+        use crate::glue::{fish_api_key_provider, AppTokenStore};
         use crate::llm::OpenAiClient;
         use crate::player::{RodioAudioOut, SpotifyMacPlayer};
         use crate::queue::SpotifyQueue;
@@ -128,8 +128,7 @@ impl AppCore {
                 .ok_or_else(|| anyhow::anyhow!("HOME is not set"))?,
         };
         let store = Arc::new(Store::open(&data_dir)?);
-        let secrets: Arc<dyn SecretStore> =
-            Arc::new(EnvKeyFallback::new(KeychainSecretStore::new()));
+        let secrets: Arc<dyn SecretStore> = Arc::new(KeychainSecretStore::new());
         if let Some(legacy) = &config.legacy_dir {
             match crate::store::migrate_legacy(legacy, &data_dir, &store, &*secrets) {
                 Ok(report) if !report.already_done => {
@@ -245,12 +244,7 @@ impl AppCore {
             .store
             .update_settings(&patch, &*self.secrets)
             .map_err(friendly)?;
-        let new_api_key = matches!(&patch.open_ai_api_key, Some(Some(key)) if !key.is_empty());
-        if new_api_key {
-            self.engine.on_auth_updated().map_err(friendly)?;
-        } else {
-            self.engine.emit();
-        }
+        self.engine.emit();
         Ok(updated)
     }
 

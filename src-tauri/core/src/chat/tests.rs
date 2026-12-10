@@ -5,18 +5,19 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use super::*;
-use crate::llm::{AuthMode, UrlCitation};
+use crate::llm::UrlCitation;
 use crate::test_support::{fact, note_for, track, FakeLlm};
 use crate::types::{FactCategory, StoryTier};
 
-struct Creds(Option<AuthMode>);
+struct Creds(bool);
 
 #[async_trait]
 impl OpenAiCredentials for Creds {
-    async fn bearer(&self) -> anyhow::Result<(String, AuthMode)> {
-        match self.0 {
-            Some(mode) => Ok(("bearer-token".into(), mode)),
-            None => anyhow::bail!("not signed in"),
+    async fn bearer(&self) -> anyhow::Result<String> {
+        if self.0 {
+            Ok("bearer-token".into())
+        } else {
+            anyhow::bail!("not signed in")
         }
     }
 }
@@ -32,7 +33,7 @@ fn setup(signed_in: bool) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(dir.path()).unwrap());
     let llm = Arc::new(FakeLlm::default());
-    let creds = Arc::new(Creds(signed_in.then_some(AuthMode::ChatgptOauth)));
+    let creds = Arc::new(Creds(signed_in));
     let chat = ChatService::new(store.clone(), creds, llm.clone());
     Setup {
         _dir: dir,
@@ -162,7 +163,7 @@ async fn online_the_request_matches_v19() {
     assert!(req.enable_web_search);
     assert!(req.cancel.is_none(), "chat is never aborted");
     assert_eq!(req.model, None);
-    assert_eq!((req.bearer_token.as_str(), req.auth_mode), ("bearer-token", AuthMode::ChatgptOauth));
+    assert_eq!(req.bearer_token, "bearer-token");
     let facts = serde_json::to_string_pretty(&n.verified_facts).unwrap();
     assert_eq!(
         req.input,

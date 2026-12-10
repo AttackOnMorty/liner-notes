@@ -515,7 +515,7 @@ impl ResearchPipeline {
         let clean_title = normalize_track_title(&opts.track.name);
         let mut track = opts.track.clone();
 
-        let Ok((token, auth_mode)) = self.credentials.bearer().await else {
+        let Ok(token) = self.credentials.bearer().await else {
             if let Some(existing) = self.store.get_latest_broadcast_for_track(&track_key)? {
                 return Ok(existing);
             }
@@ -526,7 +526,6 @@ impl ResearchPipeline {
 
         let request = |input: String, enable_web_search: bool| LlmRequest {
             bearer_token: token.clone(),
-            auth_mode,
             instructions: STYLE_CONTRACT.to_string(),
             input,
             enable_web_search,

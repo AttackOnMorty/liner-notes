@@ -69,8 +69,6 @@ export interface AppSettings {
   duckingRatio: number;
   duckDownMs: number;
   duckUpMs: number;
-  openaiAuthMode: "chatgpt_oauth" | "api_key" | "none";
-  hasOpenAiApiKey: boolean;
   hasFishApiKey: boolean;
   chatGptSignedIn: boolean;
   chatGptEmail?: string;

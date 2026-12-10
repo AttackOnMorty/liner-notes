@@ -82,7 +82,7 @@ async fn hear_reports_missing_stories_and_plays_the_named_one() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn settings_changes_emit_and_a_new_api_key_counts_as_sign_in() {
+async fn settings_changes_emit() {
     let a = app_with(
         Options {
             chatgpt: false,
@@ -100,14 +100,6 @@ async fn settings_changes_emit_and_a_new_api_key_counts_as_sign_in() {
     assert_eq!(a.core.engine().emit_count(), emits + 1);
     advance(10).await;
     assert_eq!(a.h.queue.calls(), 0);
-
-    let patch = SettingsPatch {
-        open_ai_api_key: Some(Some("sk-test".into())),
-        ..Default::default()
-    };
-    a.core.update_settings(patch).await.unwrap();
-    advance(10).await;
-    assert_eq!(a.h.queue.calls(), 1, "on_auth_updated reads the queue");
 }
 
 #[tokio::test(start_paused = true)]
@@ -278,7 +270,7 @@ async fn the_snapshot_has_what_the_setup_and_voice_busy_checks_read() {
         None,
     );
     let s = a.core.get_snapshot().await.unwrap();
-    assert_eq!(s.settings.openai_auth_mode, crate::types::OpenAiAuthMode::None);
+    assert!(!s.settings.chat_gpt_signed_in);
     assert!(!s.settings.has_fish_api_key);
     assert!(!s.settings.spotify_queue_connected);
     assert!(s.current_note.is_none(), "nothing on the card: the UI shows setup");
@@ -291,7 +283,7 @@ async fn the_snapshot_has_what_the_setup_and_voice_busy_checks_read() {
     a.h.secrets.save_oauth_token(&token(OAuthProvider::Chatgpt)).unwrap();
     a.h.secrets.save_oauth_token(&token(OAuthProvider::Spotify)).unwrap();
     let s = a.core.get_snapshot().await.unwrap();
-    assert_eq!(s.settings.openai_auth_mode, crate::types::OpenAiAuthMode::ChatgptOauth);
+    assert!(s.settings.chat_gpt_signed_in);
     assert!(s.settings.has_fish_api_key);
     assert!(s.settings.spotify_queue_connected);
 

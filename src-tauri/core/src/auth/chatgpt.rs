@@ -11,7 +11,6 @@ use super::{
     decode_jwt_payload, expires_at, form_body, iso_now, keys, new_pkce, non_empty, now_ms,
     random_base64_url, AuthError, AuthorizationRequest, OAuthTokenRecord, Provider, TokenStore,
 };
-use crate::types::OpenAiAuthMode;
 
 pub const OPENAI_AUTHORIZE_URL: &str = "https://auth.openai.com/api/accounts/authorize";
 pub const OPENAI_TOKEN_URL: &str = "https://auth.openai.com/api/accounts/oauth/token";
@@ -38,14 +37,6 @@ impl Default for ChatGptEndpoints {
             token_url: OPENAI_TOKEN_URL.to_string(),
         }
     }
-}
-
-/// A bearer token for the OpenAI API and where it came from
-/// (`ChatgptOauth` or `ApiKey`; never `None`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Bearer {
-    pub token: String,
-    pub mode: OpenAiAuthMode,
 }
 
 struct PendingPkce {
@@ -214,48 +205,37 @@ impl ChatGptAuth {
         Ok(email)
     }
 
-    /// A usable OpenAI bearer: the ChatGPT token (refreshed when under two minutes from expiry),
-    /// else the saved OpenAI API key, else `None`. Port of `getValidBearerToken`.
-    pub async fn valid_bearer(&self) -> Option<Bearer> {
-        if let Some(oauth) = self.store.get(Provider::Chatgpt) {
-            let now = now_ms();
-            let expired = oauth.expires_at.is_some_and(|e| e <= now);
-            let expiring_soon = oauth
-                .expires_at
-                .is_some_and(|e| e - now < CHATGPT_REFRESH_MARGIN_MS);
-            let oauth_bearer = |token: String| Bearer {
-                token,
-                mode: OpenAiAuthMode::ChatgptOauth,
-            };
+    /// A usable ChatGPT access token (refreshed when under two minutes from expiry),
+    /// else `None`. Port of `getValidBearerToken` without the API key fallback.
+    pub async fn valid_bearer(&self) -> Option<String> {
+        let oauth = self.store.get(Provider::Chatgpt)?;
+        let now = now_ms();
+        let expired = oauth.expires_at.is_some_and(|e| e <= now);
+        let expiring_soon = oauth
+            .expires_at
+            .is_some_and(|e| e - now < CHATGPT_REFRESH_MARGIN_MS);
 
-            match non_empty(oauth.refresh_token.clone()) {
-                Some(refresh_token) if expiring_soon => {
-                    let client_id = non_empty(oauth.client_id.clone())
-                        .or_else(|| {
-                            non_empty(self.store.get_value(keys::CHATGPT_DYNAMIC_CLIENT_ID))
-                        })
-                        .unwrap_or_else(|| DYNAMIC_CLIENT_ID.to_string());
-                    match self
-                        .refresh_single_flight(&oauth.access_token, &refresh_token, &client_id)
-                        .await
-                    {
-                        Ok(token) => return Some(oauth_bearer(token)),
-                        Err(AuthError::RefreshRejected(400 | 401)) => {
-                            self.store.delete(Provider::Chatgpt)
-                        }
-                        Err(_) if !expired => return Some(oauth_bearer(oauth.access_token)),
-                        Err(_) => {}
+        match non_empty(oauth.refresh_token.clone()) {
+            Some(refresh_token) if expiring_soon => {
+                let client_id = non_empty(oauth.client_id.clone())
+                    .or_else(|| non_empty(self.store.get_value(keys::CHATGPT_DYNAMIC_CLIENT_ID)))
+                    .unwrap_or_else(|| DYNAMIC_CLIENT_ID.to_string());
+                match self
+                    .refresh_single_flight(&oauth.access_token, &refresh_token, &client_id)
+                    .await
+                {
+                    Ok(token) => Some(token),
+                    Err(AuthError::RefreshRejected(400 | 401)) => {
+                        self.store.delete(Provider::Chatgpt);
+                        None
                     }
+                    Err(_) if !expired => Some(oauth.access_token),
+                    Err(_) => None,
                 }
-                _ if !expired => return Some(oauth_bearer(oauth.access_token)),
-                _ => {}
             }
+            _ if !expired => Some(oauth.access_token),
+            _ => None,
         }
-
-        non_empty(self.store.get_value(keys::OPENAI_API_KEY)).map(|token| Bearer {
-            token,
-            mode: OpenAiAuthMode::ApiKey,
-        })
     }
 
     /// One refresh at a time: a caller that waited behind another refresh reuses its result.
@@ -494,20 +474,12 @@ mod tests {
 
         // Plenty of time left: no refresh.
         store.save(&token_record("at-old", Some(now_ms() + 10 * 60_000)));
-        let bearer = auth.valid_bearer().await.unwrap();
-        assert_eq!(
-            bearer,
-            Bearer {
-                token: "at-old".into(),
-                mode: OpenAiAuthMode::ChatgptOauth
-            }
-        );
+        assert_eq!(auth.valid_bearer().await.as_deref(), Some("at-old"));
         assert!(server.requests().is_empty());
 
         // Under two minutes left: refresh.
         store.save(&token_record("at-old", Some(now_ms() + 60_000)));
-        let bearer = auth.valid_bearer().await.unwrap();
-        assert_eq!(bearer.token, "at-new");
+        assert_eq!(auth.valid_bearer().await.as_deref(), Some("at-new"));
         let form = server.requests()[0].form();
         assert_eq!(
             form,
@@ -525,21 +497,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rejected_refresh_signs_out_and_falls_back_to_the_api_key() {
+    async fn rejected_refresh_signs_out() {
         let server = MockServer::start(|_| Reply::text(400, "invalid_grant")).await;
         let store = Arc::new(MemoryTokenStore::default());
         let auth = auth_with(store.clone(), &server);
-        store.set_value(keys::OPENAI_API_KEY, Some("sk-test"));
         store.save(&token_record("at-old", Some(now_ms() + 30_000)));
 
-        let bearer = auth.valid_bearer().await.unwrap();
-        assert_eq!(
-            bearer,
-            Bearer {
-                token: "sk-test".into(),
-                mode: OpenAiAuthMode::ApiKey
-            }
-        );
+        assert_eq!(auth.valid_bearer().await, None);
         assert!(store.get(Provider::Chatgpt).is_none());
     }
 
@@ -550,7 +514,7 @@ mod tests {
         let auth = auth_with(store.clone(), &server);
 
         store.save(&token_record("at-old", Some(now_ms() + 30_000)));
-        assert_eq!(auth.valid_bearer().await.unwrap().token, "at-old");
+        assert_eq!(auth.valid_bearer().await.as_deref(), Some("at-old"));
         assert!(store.get(Provider::Chatgpt).is_some());
 
         let mut expired = token_record("at-dead", Some(now_ms() - 1));

@@ -52,7 +52,7 @@ export async function fetchSnapshot(): Promise<RadioSnapshot> {
 }
 
 export async function updateSettings(
-  patch: Partial<AppSettings> & { openAiApiKey?: string | null; fishApiKey?: string | null }
+  patch: Partial<AppSettings> & { fishApiKey?: string | null }
 ): Promise<AppSettings> {
   return await call<AppSettings>("update_settings", { patch });
 }
