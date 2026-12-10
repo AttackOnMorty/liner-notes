@@ -426,6 +426,24 @@ impl Store {
         Ok(())
     }
 
+    /// File names in the audio folder that stories point at (`/audio/<name>`).
+    fn referenced_audio_files(&self) -> Result<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt =
+            conn.prepare("SELECT DISTINCT audio_url FROM broadcasts WHERE audio_url LIKE '/audio/%'")?;
+        let urls = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(urls
+            .into_iter()
+            .filter_map(|url| {
+                let name = url.strip_prefix("/audio/")?;
+                // A bare file name only, never a path out of the folder.
+                (Path::new(name).file_name()? == name).then(|| name.to_string())
+            })
+            .collect())
+    }
+
     pub fn get_latest_broadcast_for_track(&self, track_key: &str) -> Result<Option<BroadcastNote>> {
         self.query_broadcast(
             &format!("SELECT {BROADCAST_COLUMNS} FROM broadcasts WHERE track_key = ? ORDER BY created_at DESC LIMIT 1"),
@@ -639,7 +657,8 @@ pub struct MigrationReport {
     pub audio_files: usize,
 }
 
-/// Copies the old app's data (`old_dir/sideband.sqlite` and `old_dir/audio/*`)
+/// Copies the old app's data (`old_dir/sideband.sqlite`, and the files in
+/// `old_dir/audio` that a story uses)
 /// into `store` and `new_dir`, moving tokens and API keys into `secrets`. Runs
 /// once: completion is recorded in the `legacy_migrated_at` setting. Never writes
 /// to `old_dir`. Rows that already exist in the new store are kept.
@@ -686,20 +705,17 @@ pub fn migrate_legacy(
         result.context("migrating the legacy database")?;
     }
 
+    // Only the audio a story still plays. Every rewrite or re-voicing left its old
+    // file behind (v19 never deleted any), so most old files are unused.
     let old_audio = old_dir.join("audio");
-    if old_audio.is_dir() {
-        let new_audio = new_dir.join("audio");
-        create_private_dir(&new_audio)?;
-        for entry in fs::read_dir(&old_audio)? {
-            let entry = entry?;
-            if !entry.file_type()?.is_file() {
-                continue;
-            }
-            let dest = new_audio.join(entry.file_name());
-            if !dest.exists() {
-                fs::copy(entry.path(), &dest)?;
-                report.audio_files += 1;
-            }
+    let new_audio = new_dir.join("audio");
+    create_private_dir(&new_audio)?;
+    for name in store.referenced_audio_files()? {
+        let src = old_audio.join(&name);
+        let dest = new_audio.join(&name);
+        if src.is_file() && !dest.exists() {
+            fs::copy(&src, &dest)?;
+            report.audio_files += 1;
         }
     }
 
@@ -1360,6 +1376,7 @@ mod tests {
         fs::create_dir_all(old_dir.join("audio")).unwrap();
         fs::write(old_dir.join("audio/story.mp3"), b"mp3-a").unwrap();
         fs::write(old_dir.join("audio/other.mp3"), b"mp3-b").unwrap();
+        fs::write(old_dir.join("audio/unused.mp3"), b"mp3-c").unwrap();
 
         // Built in WAL mode and left open, so the latest rows sit only in -wal
         // (as when the Node daemon is still running or was killed).
@@ -1531,6 +1548,7 @@ mod tests {
             fs::read(new_dir.join("audio/other.mp3")).unwrap(),
             b"already here"
         );
+        assert!(!new_dir.join("audio/unused.mp3").exists(), "no story uses it");
         assert!(!new_dir.join(".legacy-snapshot").exists());
 
         // Runs once.
