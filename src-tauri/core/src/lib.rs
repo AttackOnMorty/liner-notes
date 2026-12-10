@@ -1,5 +1,6 @@
 //! Liner Notes engine, independent of Tauri so it can be tested on its own.
 
+pub mod app;
 pub mod auth;
 pub mod broadcaster;
 pub mod chat;

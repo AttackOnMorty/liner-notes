@@ -1,0 +1,262 @@
+//! AppCore command tests, with the engine's fakes and a temp data folder.
+//! Rule ids refer to docs/behaviour-spec.md.
+
+use std::sync::Arc;
+
+use super::*;
+use crate::errors::LOOKUP_FAILED;
+use crate::glue::AppTokenStore;
+use crate::secrets::OAuthProvider;
+use crate::test_support::*;
+use crate::types::{DuckingPhase, StoryTier};
+
+struct App {
+    h: Harness,
+    llm: Arc<FakeLlm>,
+    core: Arc<AppCore>,
+}
+
+fn app_with(opts: Options, resources_dir: Option<PathBuf>) -> App {
+    let h = Harness::new(&opts);
+    let llm = Arc::new(FakeLlm::default());
+    let secrets: Arc<dyn SecretStore> = h.secrets.clone();
+    let tokens = Arc::new(AppTokenStore::new(h.store.clone(), secrets.clone()));
+    let core = AppCore::from_parts(AppParts {
+        store: h.store.clone(),
+        secrets,
+        player: h.player.clone(),
+        audio: h.audio.clone(),
+        tts: h.tts.clone(),
+        research: h.research.clone(),
+        llm: llm.clone(),
+        queue: h.queue.clone(),
+        chatgpt: Arc::new(ChatGptAuth::new(tokens.clone())),
+        spotify: Arc::new(SpotifyAuth::new(tokens)),
+        sign_in_port: 0,
+        resources_dir,
+        timing: EngineTiming::default(),
+    })
+    .unwrap();
+    App { h, llm, core }
+}
+
+fn app() -> App {
+    app_with(Options::default(), None)
+}
+
+#[tokio::test(start_paused = true)]
+async fn ask_needs_a_story_then_a_question_and_emits_after_answering() {
+    let a = app();
+    assert_eq!(a.core.ask_dj("  ".into()).await.unwrap_err(), NO_ACTIVE_NOTE);
+    let n = a.h.unvoiced_note(&track("q", "Ask", "Me"), "n", StoryTier::A);
+    a.core.select_broadcast(n.id.clone()).await.unwrap();
+    assert_eq!(a.core.ask_dj(" \n ".into()).await.unwrap_err(), QUESTION_REQUIRED);
+
+    *a.llm.text.lock().unwrap() = "Calm answer.".into();
+    let emits = a.core.engine().emit_count();
+    let reply = a.core.ask_dj("Who sang?".into()).await.unwrap();
+    assert_eq!(reply.content, "Calm answer.");
+    assert_eq!(a.core.engine().emit_count(), emits + 1);
+    let snap = a.core.get_snapshot().await.unwrap();
+    assert_eq!(snap.chat_messages.len(), 2);
+
+    *a.llm.fail.lock().unwrap() = Some("OpenAI Responses API (x, HTTP 500): boom".into());
+    assert_eq!(a.core.ask_dj("Again?".into()).await.unwrap_err(), LOOKUP_FAILED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn select_and_hear_report_missing_stories() {
+    let a = app();
+    assert_eq!(
+        a.core.select_broadcast("missing".into()).await.unwrap_err(),
+        BROADCAST_NOT_FOUND
+    );
+    assert_eq!(a.core.play_note(None).await.unwrap_err(), NO_NOTE_SELECTED);
+    assert_eq!(
+        a.core.play_note(Some("missing".into())).await.unwrap_err(),
+        NO_NOTE_SELECTED
+    );
+
+    // Hear with an id selects it first, then plays it in the background.
+    let n = a.h.ready_note(&track("h", "Hear", "Me"), "n", StoryTier::A);
+    a.core.play_note(Some(n.id.clone())).await.unwrap();
+    assert_eq!(a.core.engine().current_note().unwrap().id, n.id);
+    advance(1_000).await;
+    assert_eq!(a.h.audio.play_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn settings_changes_emit_and_a_new_api_key_counts_as_sign_in() {
+    let a = app_with(
+        Options {
+            chatgpt: false,
+            ..Options::default()
+        },
+        None,
+    );
+    let emits = a.core.engine().emit_count();
+    let patch = SettingsPatch {
+        voice_speed: Some(1.1),
+        ..Default::default()
+    };
+    let s = a.core.update_settings(patch).await.unwrap();
+    assert_eq!(s.voice_speed, 1.1);
+    assert_eq!(a.core.engine().emit_count(), emits + 1);
+    advance(10).await;
+    assert_eq!(a.h.queue.calls(), 0);
+
+    let patch = SettingsPatch {
+        open_ai_api_key: Some(Some("sk-test".into())),
+        ..Default::default()
+    };
+    a.core.update_settings(patch).await.unwrap();
+    advance(10).await;
+    assert_eq!(a.h.queue.calls(), 1, "on_auth_updated reads the queue");
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_gives_the_volume_back_and_stops_everything() {
+    let a = app();
+    let t = track("sd", "Shut", "Down");
+    a.h.ready_note(&t, "sd", StoryTier::A);
+    a.h.player.set(playing(&t, 0.5));
+    a.core.start_polling();
+    advance(1_000).await;
+    assert_eq!(a.h.player.volume(), 52.0);
+
+    a.core.shutdown().await;
+    assert_eq!(a.h.player.volume(), 80.0);
+    assert!(a.h.audio.stops() >= 1);
+    let reads = a.h.player.reads();
+    advance(2_000).await;
+    assert_eq!(a.h.player.reads(), reads, "polling stopped");
+}
+
+#[tokio::test(start_paused = true)]
+async fn voice_preview_plays_without_ducking_or_says_the_key_is_missing() {
+    let a = app();
+    a.h.player.set(playing(&track("p", "Pre", "View"), 30.0));
+    let started = a.core.preview_voice(VoiceId::FishAdrian, 1.2).await.unwrap();
+    assert_eq!(started.duration_sec, 4.2);
+    assert_eq!(a.h.tts.calls()[0].speed, 1.2);
+    assert_eq!(a.h.audio.play_count(), 1);
+    assert!(a.h.player.volume_sets().is_empty(), "no ducking");
+    assert_eq!(a.core.engine().broadcaster().get_ducking_status().phase, DuckingPhase::Idle);
+
+    // A second clip replaces the first.
+    a.core.test_fish_voice().await.unwrap();
+    advance(10).await;
+    assert_eq!(a.h.audio.stops(), 1);
+
+    a.h.tts.set_mode(TtsMode::NoKey);
+    assert_eq!(
+        a.core.preview_voice(VoiceId::FishAdrian, 1.0).await.unwrap_err(),
+        VOICE_PREVIEW_NEEDS_KEY
+    );
+    assert_eq!(
+        serde_json::to_value(started).unwrap(),
+        serde_json::json!({ "durationSec": 4.2 })
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn queue_test_needs_spotify_and_reads_four_songs() {
+    let a = app_with(
+        Options {
+            spotify_queue: false,
+            ..Options::default()
+        },
+        None,
+    );
+    assert_eq!(a.core.test_spotify_queue().await.unwrap_err(), SPOTIFY_NOT_CONNECTED);
+
+    let a = app();
+    a.h.queue.set(vec![track("1", "A", "One"), track("2", "B", "Two")]);
+    let res = a.core.test_spotify_queue().await.unwrap();
+    assert_eq!(res.upcoming.len(), 2);
+    assert_eq!(a.h.queue.limits(), vec![QUEUE_LOOKAHEAD]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_demo_needs_its_bundled_files() {
+    let a = app();
+    assert_eq!(a.core.get_demo_note().await.unwrap_err(), DEMO_MISSING);
+    assert_eq!(a.core.play_demo().await.unwrap_err(), DEMO_MISSING);
+
+    let res = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(res.path().join("demo")).unwrap();
+    let a = app_with(Options::default(), Some(res.path().to_path_buf()));
+    assert_eq!(a.core.get_demo_note().await.unwrap_err(), DEMO_MISSING);
+
+    let mut note = note_for(&track("demo", "Demo", "Song"), "demo", StoryTier::A, "2026-12-01T00:00:00.000Z");
+    note.audio_duration_sec = Some(31.5);
+    std::fs::write(res.path().join(DEMO_NOTE_FILE), serde_json::to_vec(&note).unwrap()).unwrap();
+    assert_eq!(a.core.get_demo_note().await.unwrap(), note);
+    assert_eq!(a.core.play_demo().await.unwrap_err(), DEMO_MISSING, "no mp3");
+
+    std::fs::write(res.path().join(DEMO_AUDIO_FILE), vec![0u8; 16_000]).unwrap();
+    let started = a.core.play_demo().await.unwrap();
+    assert_eq!(started.duration_sec, 31.5);
+    assert_eq!(a.h.audio.plays(), vec![res.path().join(DEMO_AUDIO_FILE)]);
+    assert!(a.h.player.volume_sets().is_empty());
+
+    // Without a duration on the card, it is estimated from the file size.
+    note.audio_duration_sec = None;
+    std::fs::write(res.path().join(DEMO_NOTE_FILE), serde_json::to_vec(&note).unwrap()).unwrap();
+    assert_eq!(a.core.play_demo().await.unwrap().duration_sec, estimate_duration_sec(16_000));
+}
+
+#[tokio::test(start_paused = true)]
+async fn sign_ins_return_the_browser_url() {
+    let a = app();
+    assert_eq!(
+        a.core.start_spotify_sign_in("  ".into()).await.unwrap_err(),
+        "Paste your Spotify Client ID to continue."
+    );
+    let spotify = a.core.start_spotify_sign_in("my-client".into()).await.unwrap();
+    assert!(spotify.auth_url.starts_with("https://accounts.spotify.com/authorize?"));
+    assert!(spotify.auth_url.contains("client_id=my-client"));
+    let chatgpt = a.core.start_chatgpt_sign_in().await.unwrap();
+    assert!(chatgpt.auth_url.starts_with("https://auth.openai.com/"));
+    assert_eq!(
+        serde_json::to_value(&chatgpt).unwrap()["authUrl"],
+        serde_json::json!(chatgpt.auth_url)
+    );
+    a.core.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn signing_out_and_disconnecting_update_the_snapshot() {
+    let a = app();
+    assert!(a.core.get_snapshot().await.unwrap().settings.chat_gpt_signed_in);
+    a.core.sign_out_chatgpt().await.unwrap();
+    assert!(a.h.secrets.oauth_token(OAuthProvider::Chatgpt).unwrap().is_none());
+    let rx = a.core.subscribe_snapshots();
+    assert!(!rx.borrow().settings.chat_gpt_signed_in);
+
+    let t2 = track("u", "Up", "Next");
+    a.h.ready_note(&t2, "u", StoryTier::A);
+    a.h.queue.set(vec![t2]);
+    a.core.engine().poll_queue_once().await;
+    assert!(rx.borrow().up_next.is_some());
+    a.core.disconnect_spotify().await.unwrap();
+    assert!(a.h.secrets.oauth_token(OAuthProvider::Spotify).unwrap().is_none());
+    assert!(rx.borrow().up_next.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn card_commands_forward_to_the_engine() {
+    let a = app();
+    let t = track("c", "Card", "Song");
+    let n = a.h.unvoiced_note(&t, "c", StoryTier::A);
+    a.core.select_broadcast(n.id.clone()).await.unwrap();
+
+    a.core.resynth_broadcast(VoiceId::FishAdrian, 1.0).await.unwrap();
+    assert!(a.core.engine().current_note().unwrap().audio_url.is_some());
+
+    a.core.refresh_current_track().await.unwrap();
+    assert_eq!(a.h.research.track_ids(), vec!["c"]);
+
+    a.core.return_to_live().await.unwrap();
+    a.core.stop_listening().await.unwrap();
+}
