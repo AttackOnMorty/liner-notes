@@ -50,20 +50,6 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 47820,
     strictPort: true,
-    proxy: {
-      "/api": {
-        target: "http://127.0.0.1:47821",
-        changeOrigin: true,
-      },
-      "/audio": {
-        target: "http://127.0.0.1:47821",
-        changeOrigin: true,
-      },
-      "/oauth": {
-        target: "http://127.0.0.1:47821",
-        changeOrigin: true,
-      },
-    },
   },
   build: {
     outDir: path.resolve(__dirname, "dist/web"),

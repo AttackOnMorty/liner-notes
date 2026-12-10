@@ -5,15 +5,11 @@
   "type": "module",
   "description": "Late-night independent radio liner notes companion for Spotify.app on macOS",
   "scripts": {
-    "dev": "concurrently -k -n server,web -c cyan,magenta \"pnpm run dev:server\" \"pnpm run dev:web\"",
-    "dev:server": "tsx watch server/index.ts",
-    "dev:web": "vite --port 47820",
-    "start": "tsx server/index.ts",
-    "build": "pnpm run build:web && pnpm run build:server && pnpm run typecheck",
+    "dev": "vite --port 47820",
+    "build": "pnpm run typecheck && pnpm run build:web",
     "build:web": "vite build",
-    "build:server": "vite build --config vite.server.config.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml --workspace",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
@@ -31,10 +27,7 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.4.1",
-    "concurrently": "^9.1.2",
-    "tsx": "^4.19.4",
     "typescript": "^5.8.3",
-    "vite": "^6.3.5",
-    "vitest": "^3.1.3"
+    "vite": "^6.3.5"
   }
 }

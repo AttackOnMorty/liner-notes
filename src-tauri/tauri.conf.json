@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm run dev",
     "devUrl": "http://127.0.0.1:47820",
-    "beforeBuildCommand": "pnpm run build:web && pnpm run build:server",
+    "beforeBuildCommand": "pnpm run build:web",
     "frontendDist": "../dist/web"
   },
   "app": {
