@@ -554,29 +554,36 @@ async fn queue_refresh_follows_settling_500ms_on_boot_2500ms_otherwise() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn segue_context_needs_12s_on_the_previous_song() {
+async fn a_story_angle_counts_as_recent_only_after_12s_on_the_song() {
     let (h, e) = setup();
     let t0 = track("t0", "Zero", "Song");
     let t1 = track("t1", "One", "Song");
     let t2 = track("t2", "Two", "Song");
     let t3 = track("t3", "Three", "Song");
+    h.research.set_category(FactCategory::StudioCraft);
     poll(&h, &e, playing(&t0, 1.0)).await;
     advance(12_000).await;
-    poll(&h, &e, playing(&t1, 1.0)).await; // left t0 after 12s: context
+    h.research.set_category(FactCategory::SenseOfPlace);
+    poll(&h, &e, playing(&t1, 1.0)).await; // left t0 after 12s: counted
     advance(1_000).await;
-    assert_eq!(h.research.calls()[1].previous_track_key, Some(key_of(&t0)));
+    assert_eq!(h.research.calls()[1].recent_categories, vec![FactCategory::StudioCraft]);
 
-    advance(4_000).await; // 5s on t1, then skip: no context at all
+    advance(4_000).await; // 5s on t1, then skip: not counted
+    h.research.set_category(FactCategory::CreativeTension);
     poll(&h, &e, playing(&t2, 1.0)).await;
     advance(2_000).await; // two skips within 6s: the longer settle
-    assert_eq!(h.research.calls()[2].previous_track_key, None);
+    assert_eq!(h.research.calls()[2].recent_categories, vec![FactCategory::StudioCraft]);
 
-    // Listening 12s promotes the song while it still plays (LOOK-13).
+    // Listening 12s counts the song while it still plays (LOOK-13), once.
     advance(10_000).await;
     poll(&h, &e, playing(&t2, 13.0)).await;
+    poll(&h, &e, playing(&t2, 14.0)).await;
     poll(&h, &e, playing(&t3, 1.0)).await;
     advance(1_000).await;
-    assert_eq!(h.research.calls()[3].previous_track_key, Some(key_of(&t2)));
+    assert_eq!(
+        h.research.calls()[3].recent_categories,
+        vec![FactCategory::CreativeTension, FactCategory::StudioCraft]
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -894,34 +901,6 @@ async fn auto_speech_needs_playing_and_the_first_72_percent() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_stale_segue_rewrite_still_speaks() {
-    let (h, e) = setup();
-    let t0 = track("s0", "Before", "Song");
-    let t1 = track("s1", "After", "Song");
-    let mut stale = h.ready_note(&t1, "stale", StoryTier::A);
-    stale.segue_from = Some("Somebody — Else".into());
-    h.store.save_broadcast(&stale).unwrap();
-    // `save_broadcast` keeps segue_from of an existing row; write a fresh one.
-    let raw = rusqlite::Connection::open(h.dir.path().join(crate::store::DB_FILE_NAME)).unwrap();
-    raw.execute("UPDATE broadcasts SET segue_from = 'Somebody — Else' WHERE id = 'stale'", [])
-        .unwrap();
-
-    poll(&h, &e, playing(&t0, 1.0)).await;
-    advance(12_100).await;
-    h.research.use_segue(true);
-    poll(&h, &e, playing(&t1, 0.3)).await;
-    advance(1).await;
-    assert!(matches!(e.live_phase(), LivePhase::Settling { .. }));
-    advance(2_000).await;
-    let calls = h.research.calls();
-    assert_eq!(calls.len(), 2);
-    assert_eq!(calls[1].previous_track_key, Some(key_of(&t0)));
-    let note = snap(&e).current_note.unwrap();
-    assert_eq!(note.segue_from.as_deref(), Some("Before — Song"));
-    assert_eq!(h.audio.play_count(), 1, "rewritten at the start of the song: spoken");
-}
-
-#[tokio::test(start_paused = true)]
 async fn only_the_story_script_is_ever_voiced() {
     let (h, e) = setup();
     let t = track("sc", "Script", "Only");
@@ -1210,7 +1189,7 @@ async fn lookahead_prepares_only_the_first_queued_song_after_the_live_one() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn lookahead_upgrades_minimal_stories_and_segues_only_from_the_live_song() {
+async fn lookahead_upgrades_minimal_stories() {
     let (h, e) = setup();
     let t1 = track("g1", "Live", "Song");
     let t2 = track("g2", "Next", "Song");
@@ -1222,32 +1201,6 @@ async fn lookahead_upgrades_minimal_stories_and_segues_only_from_the_live_song()
     let c = h.research.calls();
     let lookahead = c.iter().find(|c| c.mode == PrepareMode::Lookahead).unwrap();
     assert!(lookahead.force_refresh, "minimal_id with auth is upgraded");
-    assert_eq!(lookahead.previous_track_key, None, "t1 is not context yet");
-
-    // After 12s on t1, its story is the segue base.
-    advance(12_000).await;
-    poll(&h, &e, playing(&t1, 14.0)).await;
-    let t3 = track("g3", "Third", "Song");
-    h.queue.set(vec![t3]);
-    e.poll_queue_once().await;
-    let last = h.research.calls().last().cloned().unwrap();
-    assert_eq!(last.previous_track_key, Some(key_of(&t1)));
-}
-
-#[tokio::test(start_paused = true)]
-async fn lookahead_treats_a_mismatched_segue_as_stale_even_signed_out() {
-    let (h, e) = setup_with(Options {
-        chatgpt: false,
-        ..Options::default()
-    });
-    let t2 = track("ss", "Stale", "Segue");
-    h.ready_note(&t2, "seg", StoryTier::A);
-    let raw = rusqlite::Connection::open(h.dir.path().join(crate::store::DB_FILE_NAME)).unwrap();
-    raw.execute("UPDATE broadcasts SET segue_from = 'Old — Song' WHERE id = 'seg'", [])
-        .unwrap();
-    h.queue.set(vec![t2]);
-    e.poll_queue_once().await;
-    assert_eq!(h.research.calls().len(), 1, "open question 5: no auth check here");
 }
 
 #[tokio::test(start_paused = true)]

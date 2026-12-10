@@ -17,7 +17,7 @@ use crate::keys::make_track_key;
 use crate::llm::{Aborted, LlmClient, LlmRequest, LlmResponse, UrlCitation};
 use crate::player::{AudioOut, PlayerBridge, PlayerReading, VoiceHandle};
 use crate::queue::QueueSource;
-use crate::research::{expected_segue_label, PrepareMode, PrepareOptions};
+use crate::research::{PrepareMode, PrepareOptions};
 use crate::secrets::{MemorySecretStore, OAuthProvider, OAuthTokenRecord, SecretStore};
 use crate::store::Store;
 use crate::tts::{Synth, Tts, TtsError};
@@ -80,7 +80,6 @@ pub fn note_for(t: &SpotifyTrack, id: &str, tier: StoryTier, created_at: &str) -
         track: t.clone(),
         tier,
         hook_dimension: "Studio Craft".into(),
-        segue_from: None,
         script: format!("Verified studio story for {} by {}.", t.name, t.artist),
         highlight_phrase: None,
         verified_facts: if tier == StoryTier::C {
@@ -380,7 +379,6 @@ impl Tts for FakeTts {
 pub struct ResearchCall {
     pub track_id: String,
     pub mode: PrepareMode,
-    pub previous_track_key: Option<String>,
     pub force_refresh: bool,
     pub recent_categories: Vec<FactCategory>,
     pub cancel: Option<CancellationToken>,
@@ -394,7 +392,6 @@ pub struct FakeResearch {
     category: Mutex<FactCategory>,
     fail: Mutex<Option<String>>,
     time_out: Mutex<bool>,
-    used_segue: Mutex<bool>,
     calls: Mutex<Vec<ResearchCall>>,
     counter: AtomicUsize,
 }
@@ -408,7 +405,6 @@ impl FakeResearch {
             category: Mutex::new(FactCategory::StudioCraft),
             fail: Mutex::new(None),
             time_out: Mutex::new(false),
-            used_segue: Mutex::new(false),
             calls: Mutex::new(Vec::new()),
             counter: AtomicUsize::new(0),
         })
@@ -435,10 +431,6 @@ impl FakeResearch {
         *self.time_out.lock().unwrap() = on;
     }
 
-    pub fn use_segue(&self, used: bool) {
-        *self.used_segue.lock().unwrap() = used;
-    }
-
     pub fn calls(&self) -> Vec<ResearchCall> {
         self.calls.lock().unwrap().clone()
     }
@@ -457,7 +449,6 @@ impl NotePreparer for FakeResearch {
         self.calls.lock().unwrap().push(ResearchCall {
             track_id: opts.track.id.clone(),
             mode: opts.mode,
-            previous_track_key: opts.previous_note.as_ref().map(|n| n.track_key.clone()),
             force_refresh: opts.force_refresh,
             recent_categories: opts.recent_categories.clone(),
             cancel: opts.cancel.clone(),
@@ -492,9 +483,6 @@ impl NotePreparer for FakeResearch {
         note.voice_speed = opts.voice_speed;
         if tier != StoryTier::C {
             note.verified_facts = vec![fact(*self.category.lock().unwrap())];
-        }
-        if *self.used_segue.lock().unwrap() {
-            note.segue_from = expected_segue_label(opts.previous_note.as_ref());
         }
         self.store.save_broadcast(&note)?;
         Ok(note)

@@ -239,25 +239,6 @@ fn computes_tiers_in_code() {
 }
 
 #[test]
-fn segue_label_names_previous_artist_and_clean_title() {
-    let mut prev = build_minimal_id_note(
-        &track("p", "Heroes - 2017 Remaster", "David Bowie", "Heroes", None),
-        VoiceId::FishAdrian,
-        SourceMode::MinimalId,
-    );
-    assert_eq!(
-        expected_segue_label(Some(&prev)).as_deref(),
-        Some("David Bowie — Heroes")
-    );
-    assert_eq!(expected_segue_label(None), None);
-    prev.track.artist = "Brian Eno".into();
-    assert_eq!(
-        expected_segue_label(Some(&prev)).as_deref(),
-        Some("Brian Eno — Heroes")
-    );
-}
-
-#[test]
 fn grounded_assembly_drops_unverified_sentences_and_needs_one_grounded_line() {
     let t = track("x", "Song", "Artist", "Album", None);
     let valid: HashSet<usize> = [0, 2].into_iter().collect();
@@ -527,7 +508,6 @@ fn airplay() -> SpotifyTrack {
 fn options(track: SpotifyTrack) -> PrepareOptions {
     PrepareOptions {
         track,
-        previous_note: None,
         recent_categories: Vec::new(),
         voice_id: VoiceId::FishAdrian,
         voice_speed: Some(1.0),
@@ -544,7 +524,6 @@ fn live_reply() -> Value {
     json!({
         "year": 1980,
         "hookDimension": "Session Pros",
-        "usedSegue": false,
         "highlightPhrase": "built Airplay as a studio project",
         "facts": [
             { "claim": "David Foster and Jay Graydon formed Airplay as a studio project.",
@@ -599,7 +578,7 @@ async fn live_path_keeps_only_facts_whose_url_web_search_returned() {
     ));
     assert!(reqs[0]
         .input
-        .contains("\nNo segue; set \"usedSegue\": false.\n\nRESEARCH"));
+        .contains("not the original release)\n\n\nRESEARCH"));
 
     // The uncited Paris fact, the short claim and the low-confidence guess are gone.
     let claims: Vec<&str> = note
@@ -645,7 +624,6 @@ async fn live_path_keeps_only_facts_whose_url_web_search_returned() {
         Some(2008),
         "Spotify's year is never overwritten"
     );
-    assert_eq!(note.segue_from, None);
     assert_eq!(note.voice_speed, Some(1.0));
     assert_eq!(
         note.accent_palette,
@@ -740,7 +718,6 @@ async fn cached_fact_sheet_goes_to_the_offline_scriptwriter_without_web_search()
     let llm = FakeLlm::with(vec![(
         json!({
             "hookDimension": "Studio Project",
-            "usedSegue": true,
             "highlightPhrase": "began as a studio project",
             "lines": [
                 { "text": "Airplay began as a studio project.", "factRefs": [0] },
@@ -752,18 +729,7 @@ async fn cached_fact_sheet_goes_to_the_offline_scriptwriter_without_web_search()
     )]);
     let pipeline = ResearchPipeline::new(store.clone(), Arc::new(FakeCreds(true)), llm.clone());
 
-    let mut prev = build_minimal_id_note(
-        &track("p", "Heroes - 2017 Remaster", "David Bowie", "Heroes", None),
-        VoiceId::FishAdrian,
-        SourceMode::LiveResearch,
-    );
-    prev.verified_facts = vec![fact(
-        "Bowie recorded it near the Berlin Wall.",
-        Confidence::High,
-        "https://b.example",
-    )];
     let mut opts = options(airplay());
-    opts.previous_note = Some(prev);
     opts.recent_categories = vec![FactCategory::StudioCraft, FactCategory::SenseOfPlace];
 
     let note = pipeline.prepare_broadcast_for_track(opts).await.unwrap();
@@ -774,9 +740,7 @@ async fn cached_fact_sheet_goes_to_the_offline_scriptwriter_without_web_search()
     let expected_prompt =
         "Write the spoken note for this track using only the verified facts below. No other facts are available.\n\n\
 Track: \"Should We Ever Part\" by Airplay (album: Airplay; Spotify year 2008, which may be a reissue date)\n\
-If two stories are equally strong, prefer one whose angle isn't among the recently used: studio_craft, sense_of_place.\n\
-Previous track: David Bowie, \"Heroes\". Known about it: Bowie recorded it near the Berlin Wall.\n\
-Link to it in one short clause only if a source you found, or a fact given here, shows a real connection (same person, band, label, city or sample). Otherwise don't mention it and set \"usedSegue\": false.\n\n\
+If two stories are equally strong, prefer one whose angle isn't among the recently used: studio_craft, sense_of_place.\n\n\
 FACTS:\n[\n  {\n    \"index\": 0,\n    \"claim\": \"Airplay began as a studio project.\",\n    \"category\": \"creative_tension\",\n    \"sourceLabel\": \"Pitchfork\"\n  }\n]\n\n\
 Tell the facts as one story";
     assert!(
@@ -791,7 +755,6 @@ Tell the facts as one story";
     );
     assert_eq!(note.tier, StoryTier::B, "only a medium fact is cached");
     assert_eq!(note.verified_facts.len(), 1);
-    assert_eq!(note.segue_from.as_deref(), Some("David Bowie — Heroes"));
     assert_eq!(note.hook_dimension, "Studio Project");
     assert_eq!(
         note.highlight_phrase.as_deref(),

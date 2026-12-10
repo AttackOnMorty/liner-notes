@@ -99,7 +99,6 @@ async fn main() -> anyhow::Result<()> {
         let note = pipeline
             .prepare_broadcast_for_track(PrepareOptions {
                 track: node.track.clone(),
-                previous_note: None,
                 recent_categories: vec![],
                 voice_id: VoiceId::FishAdrian,
                 voice_speed: Some(1.0),

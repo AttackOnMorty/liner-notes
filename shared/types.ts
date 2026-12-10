@@ -64,7 +64,6 @@ export interface BroadcastNote {
   track: SpotifyTrack;
   tier: StoryTier;
   hookDimension: string;
-  segueFrom?: string;
   script: string;
   highlightPhrase?: string;
   verifiedFacts: VerifiedFact[];

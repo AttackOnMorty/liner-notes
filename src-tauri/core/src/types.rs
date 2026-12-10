@@ -147,8 +147,6 @@ pub struct BroadcastNote {
     pub track: SpotifyTrack,
     pub tier: StoryTier,
     pub hook_dimension: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub segue_from: Option<String>,
     pub script: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub highlight_phrase: Option<String>,

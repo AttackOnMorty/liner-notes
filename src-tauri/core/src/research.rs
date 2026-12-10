@@ -28,11 +28,10 @@ use crate::types::{
     BroadcastNote, Confidence, FactCategory, SourceMode, SpotifyTrack, StoryTier, VerifiedFact,
     VoiceId,
 };
-use jstext::{is_http_url, is_js_space, js_trim, non_empty_str, str_field, truthy, utf16_len, WS};
+use jstext::{is_http_url, is_js_space, js_trim, non_empty_str, str_field, utf16_len, WS};
 use prompts::{
-    fill, CAP_REWRITE_PROMPT_TEMPLATE, CATEGORY_GUIDANCE_TEMPLATE, KNOWN_ABOUT_TEMPLATE,
-    LIVE_PROMPT_TEMPLATE, NO_SEGUE_CONTEXT, OFFLINE_PROMPT_TEMPLATE, PREV_CONTEXT_TEMPLATE,
-    STYLE_CONTRACT,
+    fill, CAP_REWRITE_PROMPT_TEMPLATE, CATEGORY_GUIDANCE_TEMPLATE, LIVE_PROMPT_TEMPLATE,
+    OFFLINE_PROMPT_TEMPLATE, STYLE_CONTRACT,
 };
 
 /// Hard ceiling for a spoken script (~25s of speech).
@@ -98,7 +97,6 @@ pub enum PrepareMode {
 #[derive(Debug, Clone)]
 pub struct PrepareOptions {
     pub track: SpotifyTrack,
-    pub previous_note: Option<BroadcastNote>,
     pub recent_categories: Vec<FactCategory>,
     pub voice_id: VoiceId,
     pub voice_speed: Option<f64>,
@@ -313,7 +311,6 @@ pub fn build_minimal_id_note(
         track: track.clone(),
         tier: StoryTier::C,
         hook_dimension: "Track ID".to_string(),
-        segue_from: None,
         script,
         highlight_phrase: None,
         verified_facts: Vec::new(),
@@ -333,18 +330,6 @@ pub fn build_minimal_id_note(
 /// `text.split(/\s+/).filter(Boolean).length`.
 pub fn count_words(text: &str) -> usize {
     text.split(is_js_space).filter(|w| !w.is_empty()).count()
-}
-
-/// The `segueFrom` label a note gets when it links from `previous`
-/// ("Artist — Clean Title"). A cached note whose label differs is stale.
-pub fn expected_segue_label(previous: Option<&BroadcastNote>) -> Option<String> {
-    previous.map(|p| {
-        format!(
-            "{} — {}",
-            p.track.artist,
-            normalize_track_title(&p.track.name)
-        )
-    })
 }
 
 /// Tier for a live-researched note: A needs a high-confidence fact and at least 22 words.
@@ -569,33 +554,6 @@ impl ResearchPipeline {
             )
         };
 
-        let previous = opts.previous_note.as_ref();
-        let prev_context = match previous.filter(|p| p.track_key != track_key) {
-            Some(prev) => {
-                let known_about = match prev.verified_facts.first() {
-                    Some(f) if !f.claim.is_empty() => {
-                        fill(KNOWN_ABOUT_TEMPLATE, &[("claim", &f.claim)])
-                    }
-                    _ => String::new(),
-                };
-                fill(
-                    PREV_CONTEXT_TEMPLATE,
-                    &[
-                        ("prev_artist", &prev.track.artist),
-                        ("prev_title", &normalize_track_title(&prev.track.name)),
-                        ("known_about", &known_about),
-                    ],
-                )
-            }
-            None => NO_SEGUE_CONTEXT.to_string(),
-        };
-        let segue_from = |parsed: &Map<String, Value>| {
-            if truthy(parsed.get("usedSegue")) {
-                expected_segue_label(previous)
-            } else {
-                None
-            }
-        };
         let hook_dimension = |parsed: &Map<String, Value>| {
             parsed
                 .get("hookDimension")
@@ -648,7 +606,6 @@ impl ResearchPipeline {
                     ("album", &album),
                     ("year", &year),
                     ("category_guidance", &category_guidance),
-                    ("prev_context", &prev_context),
                     ("facts_json", &serde_json::to_string_pretty(&offline_facts)?),
                 ],
             );
@@ -686,7 +643,6 @@ impl ResearchPipeline {
                         track: track.clone(),
                         tier: cached_tier(&usable_cached),
                         hook_dimension: hook_dimension(&parsed),
-                        segue_from: segue_from(&parsed),
                         highlight_phrase: calibrate_highlight_phrase(
                             &capped.script,
                             capped.highlight_phrase.as_deref(),
@@ -717,7 +673,6 @@ impl ResearchPipeline {
                 ("album", &album),
                 ("year", &year),
                 ("category_guidance", &category_guidance),
-                ("prev_context", &prev_context),
             ],
         );
         let live = self.llm.respond(request(prompt, true)).await?;
@@ -786,7 +741,6 @@ impl ResearchPipeline {
             track,
             tier: live_tier(&usable_facts, &capped.script),
             hook_dimension: hook_dimension(&parsed),
-            segue_from: segue_from(&parsed),
             highlight_phrase: calibrate_highlight_phrase(
                 &capped.script,
                 capped.highlight_phrase.as_deref(),

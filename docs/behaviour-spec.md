@@ -7,7 +7,6 @@ Definitions used throughout:
 - **hasAuth** = `settings.openaiAuthMode !== "none"`.
 - **audio ready for voice** = audio file exists AND `note.voiceId == settings.voiceId` AND (`note.voiceSpeed` undefined OR `|note.voiceSpeed − settings.voiceSpeed| ≤ 0.01`) (`RE:468-478`).
 - **speakable tier** = tier `A` or `B` (`RE:297-300`).
-- **segue label** of a note = `` `${track.artist} — ${normalizeTrackTitle(track.name)}` `` (space, em dash, space) (`RE:463-466`, `RP:796-797`).
 - **friendly(err)** = `toUserFriendlyError` (ERR-01).
 
 Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest scenario already covers a rule, it is named in brackets.
@@ -54,7 +53,7 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 - **TRK-01** A track change is: `running && track && trackKey !== lastSeenLiveTrackKey`. The first one after start is the *boot track* (`RE:359-364`).
   Test: `core/src/engine/tests.rs::a_track_change_needs_spotify_running_with_a_track`; `core/src/engine/tests.rs::mid_song_boot_starts_at_25s_and_applies_to_the_boot_track_only`
 - **TRK-02** On a change: `lastSeenLiveTrackKey = activeLiveTrackKey = key`, `trackEnteredAtMs = now`, `preDuckedForKey = null` (`RE:385-388`).
-  Test: `core/src/engine/tests.rs::track_identity_is_the_track_key_not_the_spotify_id`; `core/src/engine/tests.rs::disconnecting_spotify_clears_up_next_and_the_pre_duck_mark`; `core/src/engine/tests.rs::segue_context_needs_12s_on_the_previous_song`
+  Test: `core/src/engine/tests.rs::track_identity_is_the_track_key_not_the_spotify_id`; `core/src/engine/tests.rs::disconnecting_spotify_clears_up_next_and_the_pre_duck_mark`; `core/src/engine/tests.rs::a_story_angle_counts_as_recent_only_after_12s_on_the_song`
 - **TRK-03** Rapid skip: every non-boot change records its timestamp; timestamps older than 6000 ms are dropped; rapid when ≥ 2 remain (`RE:377-383`, `RE:38`).
   Test: `core/src/engine/tests.rs::rapid_skipping_lengthens_the_settle_wait`
 - **TRK-04** Every live track change bumps a sequence number and cancels: the pending settle wait (resolves "not settled"), the pending queue refresh, and the active live abort controller (`RE:637-638`, `RE:200-218`).
@@ -63,10 +62,10 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: `core/src/engine/tests.rs::hear_with_an_id_cancels_live_work_and_shows_it`; `core/src/engine/tests.rs::skipping_mid_research_aborts_it_so_the_abandoned_track_never_reaches_tts`
 - **TRK-06** Mid-song boot = boot track AND not a forced upgrade AND `positionSec ≥ 25` (`RE:652-656`, `RE:41`).
   Test: `core/src/engine/tests.rs::mid_song_boot_stays_silent_and_a_cached_ready_track_speaks_with_no_settle`; `core/src/engine/tests.rs::mid_song_boot_starts_at_25s_and_applies_to_the_boot_track_only` (ported from vitest "stays silent (card only) if app boots mid-song…" T:601)
-- **TRK-07** In-flight join: if not forced and a prepare (lookahead or live) for this trackKey is in flight → restore volume if ducked, set `researchProgress {phase:"searching"}`, clear `lastError`, emit, await it (a throw counts as null). Note → `currentNote`, segue-context candidate, emit, queue refresh in 1000 ms, **no speech**. Null → fall through to TRK-08 (`RE:659-685`).
+- **TRK-07** In-flight join: if not forced and a prepare (lookahead or live) for this trackKey is in flight → restore volume if ducked, set `researchProgress {phase:"searching"}`, clear `lastError`, emit, await it (a throw counts as null). Note → `currentNote`, recent-angle candidate (LOOK-13), emit, queue refresh in 1000 ms, **no speech**. Null → fall through to TRK-08 (`RE:659-685`).
   Test: `core/src/engine/tests.rs::joining_an_in_flight_lookahead_shows_the_story_without_speaking`
-- **TRK-08** `needsFreshResearch = forceUpgrade || !cached || (cached.sourceMode == "minimal_id" && hasAuth) || hasStaleSegue`, with `hasStaleSegue = cached.segueFrom set && cached.segueFrom != expected segue label of prevLiveNote (null if none) && hasAuth` (`RE:687-700`).
-  Test: `core/src/engine/tests.rs::a_minimal_id_story_is_re_researched_only_when_signed_in`; `core/src/engine/tests.rs::a_stale_segue_rewrite_still_speaks`
+- **TRK-08** `needsFreshResearch = forceUpgrade || !cached || (cached.sourceMode == "minimal_id" && hasAuth)` (`RE:687-700`; v19 also re-researched a stale segue, removed with segues).
+  Test: `core/src/engine/tests.rs::a_minimal_id_story_is_re_researched_only_when_signed_in`
 - **TRK-09** Scene A (cached, no fresh research needed): no settle wait. If not mid-song boot and speakable tier and audio not ready for voice → `researchProgress {phase:"voicing"}`, emit, synthesize with an abort controller, save the voiced note. Then `currentNote = note`, clear progress and error, emit, auto-speak (SPK-03) unless mid-song boot, queue refresh in 1000 ms (`RE:723-780`).
   Test: `core/src/engine/tests.rs::mid_song_boot_stays_silent_and_a_cached_ready_track_speaks_with_no_settle`; `core/src/engine/tests.rs::a_cached_story_without_audio_is_voiced_then_spoken`; `core/src/engine/tests.rs::a_newer_queue_refresh_replaces_the_pending_one` (ported from vitest T:601 "plays cached Ready tracks with 0ms debounce")
 - **TRK-10** Scene A synthesis failure (non-abort) is only logged; the note is still shown and auto-speak still runs (it then hits SPK-09) (`RE:757-761`).
@@ -79,14 +78,12 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: `core/src/engine/tests.rs::queue_refresh_follows_settling_500ms_on_boot_2500ms_otherwise`
 - **TRK-14** Research call: `ensurePreparedNote(track, voiceId, voiceSpeed, forceRefresh = forceUpgrade || (minimal_id && hasAuth), seq, prevLiveNote, signal)` (`RE:827-835`).
   Test: `core/src/engine/tests.rs::a_minimal_id_story_is_re_researched_only_when_signed_in`; `core/src/engine/tests.rs::skipping_mid_research_aborts_it_so_the_abandoned_track_never_reaches_tts`
-- **TRK-15** `prevLiveNote` = last segue-context note, but null when the previous track was left after < 12 000 ms or when that note is for this same trackKey (`RE:642-650`).
-  Test: `core/src/engine/tests.rs::segue_context_needs_12s_on_the_previous_song`
 - **TRK-16** Abort: aborted research or synthesis returns null; an abandoned track never reaches TTS (`RE:919`, `RE:951`, `RE:968`, `RE:980`, `TS:79`).
   Test: `core/src/engine/tests.rs::skipping_mid_research_aborts_it_so_the_abandoned_track_never_reaches_tts`; `core/src/engine/tests.rs::stop_cancels_pending_work_polling_and_the_voice` (ported from vitest T:562)
 - **TRK-17** `ensurePreparedNote`: if seq current, set `researchProgress {phase:"searching"}` + clear error + emit, unless already "searching" for this key with no error; register the task in the in-flight map under trackKey (`RE:901-916`, `RE:984-985`).
   Test: `core/src/engine/tests.rs::ensure_does_not_re_announce_a_search_already_shown`; `core/src/engine/tests.rs::lookahead_reports_preloading_while_the_song_is_prepared_elsewhere`
-- **TRK-18** Inside it: use cached note unless forced, minimal_id (with auth) or stale segue (same rule as TRK-08, segue base = given previous note, else last context note if different key); otherwise call the pipeline in mode `"live"` (`RE:918-949`).
-  Test: `core/src/engine/tests.rs::a_minimal_id_story_is_re_researched_only_when_signed_in`; `core/src/engine/tests.rs::a_stale_segue_rewrite_still_speaks`; `core/src/engine/tests.rs::refresh_re_researches_from_scratch_and_never_speaks`
+- **TRK-18** Inside it: use cached note unless forced or minimal_id (with auth); otherwise call the pipeline in mode `"live"` (`RE:918-949`).
+  Test: `core/src/engine/tests.rs::a_minimal_id_story_is_re_researched_only_when_signed_in`; `core/src/engine/tests.rs::refresh_re_researches_from_scratch_and_never_speaks`
 - **TRK-19** Inside it: speakable tier and (no audio file or `voiceId` differs) → phase `"voicing"` (keeps `startedAt`), synthesize, save voiced note (`RE:953-978`).
   Test: `core/src/engine/tests.rs::voicing_keeps_the_research_start_time`; `core/src/engine/tests.rs::uncached_song_stays_silent_and_its_voiced_story_goes_on_the_card` (ported from vitest "stays silent on an uncached song…" T:492 asserts audioUrl set)
 - **TRK-20** `ensurePreparedNote` outcome: success (not aborted, seq current) → `currentNote = note`; non-abort error → `lastError = friendly` (seq current), return null; always remove the in-flight entry; if seq current clear `researchProgress` and emit (`RE:986-1009`).
@@ -112,16 +109,14 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 
 - **SPK-01** Only speakable tiers (A, B) are ever spoken automatically; C and D are silent (`RE:297-300`, `RE:881-885`).
   Test: `core/src/engine/tests.rs::tier_c_and_d_stories_are_never_spoken_automatically`
-- **SPK-02** Exactly three automatic triggers: Scene A cached ready note (TRK-09, `RE:775-777`); stale-segue-only rewrite (SPK-06); press play from start (TRK-24). Nothing else speaks on its own (uncached research, in-flight join, mid-song boot, refresh, auth update, lookahead).
-  Test: `core/src/engine/tests.rs::mid_song_boot_stays_silent_and_a_cached_ready_track_speaks_with_no_settle`; `core/src/engine/tests.rs::a_stale_segue_rewrite_still_speaks`; `core/src/engine/tests.rs::pressing_play_at_the_start_reads_the_story_but_resuming_mid_song_does_not`; `core/src/engine/tests.rs::uncached_song_stays_silent_and_its_voiced_story_goes_on_the_card`; `core/src/engine/tests.rs::joining_an_in_flight_lookahead_shows_the_story_without_speaking`; `core/src/engine/tests.rs::refresh_re_researches_from_scratch_and_never_speaks`; `core/src/engine/tests.rs::signing_in_upgrades_the_live_minimal_story_at_once_without_speaking`; `core/src/engine/tests.rs::lookahead_prepares_only_the_first_queued_song_after_the_live_one`
+- **SPK-02** Exactly two automatic triggers: Scene A cached ready note (TRK-09, `RE:775-777`); press play from start (TRK-24). (v19's third, the stale-segue rewrite, went with segues.) Nothing else speaks on its own (uncached research, in-flight join, mid-song boot, refresh, auth update, lookahead).
+  Test: `core/src/engine/tests.rs::mid_song_boot_stays_silent_and_a_cached_ready_track_speaks_with_no_settle`; `core/src/engine/tests.rs::pressing_play_at_the_start_reads_the_story_but_resuming_mid_song_does_not`; `core/src/engine/tests.rs::uncached_song_stays_silent_and_its_voiced_story_goes_on_the_card`; `core/src/engine/tests.rs::joining_an_in_flight_lookahead_shows_the_story_without_speaking`; `core/src/engine/tests.rs::refresh_re_researches_from_scratch_and_never_speaks`; `core/src/engine/tests.rs::signing_in_upgrades_the_live_minimal_story_at_once_without_speaking`; `core/src/engine/tests.rs::lookahead_prepares_only_the_first_queued_song_after_the_live_one`
 - **SPK-03** Auto-speak gates, all required: Spotify `playing`; `activeLiveTrackKey == note.trackKey`; NOT (`dur > 30 && pos > dur × 0.72`) with `dur = live durationSec || note durationSec || 240`; speakable tier. Any gate failing → restore volume if ducked, no speech (`RE:858-886`).
   Test: `core/src/engine/tests.rs::auto_speech_needs_playing_and_the_first_72_percent`; `core/src/engine/tests.rs::tier_c_and_d_stories_are_never_spoken_automatically`
 - **SPK-04** Never on a mid-song boot (`RE:775`, `RE:840`).
   Test: `core/src/engine/tests.rs::mid_song_boot_stays_silent_and_a_cached_ready_track_speaks_with_no_settle`; `core/src/engine/tests.rs::mid_song_boot_starts_at_25s_and_applies_to_the_boot_track_only` (ported from vitest T:601)
 - **SPK-05** Uncached song: stays silent; its researched and voiced story goes on the card (`RE:837-843`).
   Test: `core/src/engine/tests.rs::uncached_song_stays_silent_and_its_voiced_story_goes_on_the_card` (ported from vitest T:492)
-- **SPK-06** Stale-segue rewrite still speaks: when cached note exists, is not `minimal_id`, has a stale segue, and not forced → after research, auto-speak (SPK-03) unless mid-song boot (`RE:795-796`, `RE:840-842`).
-  Test: `core/src/engine/tests.rs::a_stale_segue_rewrite_still_speaks`
 - **SPK-07** Pausing and resuming mid-song never repeats the story (TRK-24 needs pos < 1.5) (`RE:351`).
   Test: `core/src/engine/tests.rs::pressing_play_at_the_start_reads_the_story_but_resuming_mid_song_does_not` (ported from vitest T:661)
 - **SPK-08** Only `note.script` is spoken: no greeting, cold-open or template line exists in any spoken path.
@@ -194,22 +189,22 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: `core/src/queue.rs::parses_a_queue_payload`
 - **LOOK-05** Next track = first queued track whose trackKey ≠ `activeLiveTrackKey`; none → `upNext = null`. Only that one track is prepared (`RE:496-506`).
   Test: `core/src/engine/tests.rs::lookahead_prepares_only_the_first_queued_song_after_the_live_one`
-- **LOOK-06** `needsUpgrade = existing.sourceMode == "minimal_id" && hasAuth`; segue base = last context note only if its key == `activeLiveTrackKey`; `hasStaleSegue = existing.segueFrom && != expected label` (no hasAuth check) (`RE:508-525`).
-  Test: `core/src/engine/tests.rs::lookahead_upgrades_minimal_stories_and_segues_only_from_the_live_song`; `core/src/engine/tests.rs::lookahead_treats_a_mismatched_segue_as_stale_even_signed_out`
+- **LOOK-06** `needsUpgrade = existing.sourceMode == "minimal_id" && hasAuth` (`RE:508-525`).
+  Test: `core/src/engine/tests.rs::lookahead_upgrades_minimal_stories`
 - **LOOK-07** Ready = existing && !needsUpgrade && !stale && (tier C || audio ready for voice) → `upNext {track, "ready"}` (emit only if track id or status changed) (`RE:527-539`).
   Test: `core/src/engine/tests.rs::lookahead_prepares_only_the_first_queued_song_after_the_live_one`; `core/src/engine/tests.rs::lookahead_outcome_is_ready_or_queued`
 - **LOOK-08** Prepare already in flight for the key → `upNext {track, "preloading"}` (emit if changed) (`RE:541-547`).
   Test: `core/src/engine/tests.rs::lookahead_reports_preloading_while_the_song_is_prepared_elsewhere`
-- **LOOK-09** Else `upNext "preloading"`, emit, then: reuse the existing note if valid (voice only), else pipeline mode `"lookahead"` with segue base, recent categories, current voice/speed, `forceRefresh = needsUpgrade`, no abort signal; speakable tier and audio not ready → synthesize, save (`RE:549-588`).
-  Test: `core/src/engine/tests.rs::lookahead_prepares_only_the_first_queued_song_after_the_live_one`; `core/src/engine/tests.rs::lookahead_upgrades_minimal_stories_and_segues_only_from_the_live_song`
+- **LOOK-09** Else `upNext "preloading"`, emit, then: reuse the existing note if valid (voice only), else pipeline mode `"lookahead"` with recent categories, current voice/speed, `forceRefresh = needsUpgrade`, no abort signal; speakable tier and audio not ready → synthesize, save (`RE:549-588`).
+  Test: `core/src/engine/tests.rs::lookahead_prepares_only_the_first_queued_song_after_the_live_one`; `core/src/engine/tests.rs::lookahead_upgrades_minimal_stories`
 - **LOOK-10** The task is registered in the shared in-flight map (TRK-07 can join it) and removed when done (`RE:590`, `RE:618-620`).
   Test: `core/src/engine/tests.rs::joining_an_in_flight_lookahead_shows_the_story_without_speaking`; `core/src/engine/tests.rs::lookahead_reports_preloading_while_the_song_is_prepared_elsewhere`
 - **LOOK-11** Outcome, only if `upNext` still has this key: `"ready"` when tier not speakable or audio ready, else `"queued"`; a throw → `"queued"`; emit (`RE:592-617`).
   Test: `core/src/engine/tests.rs::lookahead_outcome_is_ready_or_queued`
 - **LOOK-12** Lookahead work is never aborted by skips (`RE:558-566`).
   Test: `core/src/engine/tests.rs::a_skip_never_aborts_lookahead`; `core/src/engine/tests.rs::lookahead_prepares_only_the_first_queued_song_after_the_live_one`
-- **LOOK-13** Segue-context dwell: a note becomes segue context only after ≥ 12 000 ms on its track — promoted while still playing once 12 s pass, or at the track change if dwell ≥ 12 s (`RE:366-375`, `RE:396-405`, `RE:40`).
-  Test: `core/src/engine/tests.rs::segue_context_needs_12s_on_the_previous_song`; `core/src/engine/tests.rs::lookahead_upgrades_minimal_stories_and_segues_only_from_the_live_song`
+- **LOOK-13** Dwell: a note's angle counts as recently used (LOOK-14) only after ≥ 12 000 ms on its track — counted once while still playing once 12 s pass, or at the track change if dwell ≥ 12 s (`RE:366-375`, `RE:396-405`, `RE:40`).
+  Test: `core/src/engine/tests.rs::a_story_angle_counts_as_recent_only_after_12s_on_the_song`; `core/src/engine/tests.rs::recent_categories_keep_the_newest_three_unique`
 - **LOOK-14** On promotion, the note's first fact category moves to the front of recent categories (unique, max 3) (`RE:452-461`).
   Test: `core/src/engine/tests.rs::recent_categories_keep_the_newest_three_unique`
 - **LOOK-15** Spotify disconnected → `upNext = null`, `preDuckedForKey = null`, emit (`RE:279-283`).
@@ -261,15 +256,15 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 
 ### Prompts (port word for word)
 - **RES-18** All research and rewrite calls use `instructions = STYLE_CONTRACT` (`RP:19-34`).
-  Test: `core/src/research/prompts.rs::prompts_match_the_typescript_source_character_for_character`
-- **RES-19** `categoryGuidance` (only if recent categories non-empty) and `prevContext` (segue clause only if previous note exists with a different trackKey, with ` Known about it: <first fact claim>` when present; else `No segue; set "usedSegue": false.`) (`RP:710-723`).
-  Test: `core/src/research/prompts.rs::prompts_match_the_typescript_source_character_for_character`; `core/src/research/prompts.rs::fill_substitutes_once_without_re_expanding_values`
+  Test: `core/src/research/tests.rs::live_path_keeps_only_facts_whose_url_web_search_returned`
+- **RES-19** `categoryGuidance` only if recent categories non-empty (`RP:710-723`). v19's `prevContext` segue clause is gone.
+  Test: `core/src/research/tests.rs::cached_fact_sheet_goes_to_the_offline_scriptwriter_without_web_search`; `core/src/research/prompts.rs::fill_substitutes_once_without_re_expanding_values`
 - **RES-20** Live prompt `combinedPrompt`, web search on (`RP:815-873`).
-  Test: `core/src/research/prompts.rs::prompts_match_the_typescript_source_character_for_character`; `core/src/research/tests.rs::live_path_keeps_only_facts_whose_url_web_search_returned`
+  Test: `core/src/research/tests.rs::live_path_keeps_only_facts_whose_url_web_search_returned`
 - **RES-21** Offline (fact-sheet) prompt `offlinePrompt`, web search off; facts listed as `{index, claim, category, sourceLabel}` (`RP:736-774`).
-  Test: `core/src/research/prompts.rs::prompts_match_the_typescript_source_character_for_character`; `core/src/research/tests.rs::cached_fact_sheet_goes_to_the_offline_scriptwriter_without_web_search`
+  Test: `core/src/research/tests.rs::cached_fact_sheet_goes_to_the_offline_scriptwriter_without_web_search`
 - **RES-22** Length-rewrite prompt inside `capScriptLength`, web search off (`RP:619-636`).
-  Test: `core/src/research/prompts.rs::prompts_match_the_typescript_source_character_for_character`; `core/src/research/tests.rs::uses_a_shorter_grounded_rewrite_when_the_script_overshoots`
+  Test: `core/src/research/tests.rs::uses_a_shorter_grounded_rewrite_when_the_script_overshoots`
 
 ### Flow
 - **RES-23** No credentials → newest stored note for the track if any; else save and return a `minimal_id` tier-C note (`RP:689-696`).
@@ -298,8 +293,8 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: `core/src/research/tests.rs::computes_tiers_in_code`
 - **RES-35** Tiers: A/B as above; C = minimal note (RES-23/27/31, `RP:521`); D is declared but never produced (`TY:1`).
   Test: `core/src/research/tests.rs::computes_tiers_in_code`; `core/src/research/tests.rs::extracts_json_from_fenced_blocks_and_builds_clean_tier_c_minimal_ids`
-- **RES-36** Note fields: `id = "note-" + first 10 chars of a random UUID`; `hookDimension = parsed || "Liner Note"`; `segueFrom = segue label of previous note` only if `parsed.usedSegue` and a previous note was given; highlight calibrated (RES-41); voiceId/voiceSpeed from the request; palette from trackKey; `createdAt` ISO; saved before returning (`RP:789-808`, `RP:974-994`).
-  Test: `core/src/research/tests.rs::live_path_keeps_only_facts_whose_url_web_search_returned`; `core/src/research/tests.rs::segue_label_names_previous_artist_and_clean_title`
+- **RES-36** Note fields: `id = "note-" + first 10 chars of a random UUID`; `hookDimension = parsed || "Liner Note"`; highlight calibrated (RES-41); voiceId/voiceSpeed from the request; palette from trackKey; `createdAt` ISO; saved before returning (`RP:789-808`, `RP:974-994`).
+  Test: `core/src/research/tests.rs::live_path_keeps_only_facts_whose_url_web_search_returned`
 
 ### 65-word cap
 - **RES-37** `MAX_SCRIPT_WORDS = 65`; words = whitespace-split non-empty tokens (`RP:17`, `RP:598-600`).
@@ -370,7 +365,7 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: replaced on purpose: tokens live in the Keychain, not SQLite (STO-22); `core/src/secrets.rs::secrets_oauth_tokens_round_trip_per_provider`
 - **STO-05** `fact_sheets(track_key PK, artist, title, album, facts_json, summary_context NULL, updated_at)` (`DB:135-143`).
   Test: `core/src/store.rs::store_fact_sheet_round_trip`
-- **STO-06** `broadcasts(id PK, track_key, track_json, tier, hook_dimension, segue_from NULL, script, highlight_phrase NULL, facts_json, voice_id, audio_url NULL, audio_duration_sec REAL NULL, accent_palette_json NULL, source_mode, created_at)` + indexes on `track_key`, `created_at DESC`, `(track_key, created_at DESC)`. No `voice_speed` column (`DB:145-165`).
+- **STO-06** `broadcasts(id PK, track_key, track_json, tier, hook_dimension, script, highlight_phrase NULL, facts_json, voice_id, audio_url NULL, audio_duration_sec REAL NULL, accent_palette_json NULL, source_mode, created_at)` + indexes on `track_key`, `created_at DESC`, `(track_key, created_at DESC)`. No `voice_speed` column (`DB:145-165`).
   Test: `core/src/store.rs::store_saves_and_reads_broadcasts`
 - **STO-07** `chat_messages(id PK, track_key, role, content, sources_json NULL, created_at)` + index `(track_key, created_at ASC)` (`DB:167-176`).
   Test: `core/src/store.rs::store_chat_returns_latest_n_in_ascending_order`
@@ -579,6 +574,7 @@ Exist only because of the HTTP daemon; no tests needed.
 - The flat `script` fallback in grounded assembly (`RP:590-593`) is about model output, not stored data, so it is ported (see Open questions #12).
 - Dev run-from-source daemon logic: `find_sideband_root`, `find_node_binary`, precompiled-bundle freshness, version check, port shutdown/kill, `daemon.log` (`src-tauri/src/lib.rs:41-245`); `PROJECT_ROOT`/`dist` detection and `SIDEBAND_DATA_DIR` (`IX:16-27`); `start-sideband.sh`.
 - osascript one-shot and `pgrep` fallbacks, non-darwin path, the JXA worker process and its lifecycle (`SB:12-174`, `SB:230-369`, `SB:421-442`, `SB:496-567`, `SB:578-583`, `SB:595-603`): replaced by in-process Apple Events. The rules they implement (POLL-05..11) are ported.
+- Segues, removed on 2026-12-11: the `prevContext` prompt clause and `usedSegue`, `segueFrom` on notes and its column, the segue label, stale-segue re-research (live and lookahead) and its auto-speak (v19 SPK-06), and `prevLiveNote` (v19 TRK-15). The 12 s dwell stays for recent categories (LOOK-13).
 - Features with no screen in the app, removed on 2026-12-11: browsing past stories (`POST /api/broadcast/select` as its own command, `recentNotes` in the snapshot and the recent-notes query, `DB:241-250`), return to live (`POST /api/broadcast/live`, `RE:262-280`), and re-voicing the card in another voice or speed (`POST /api/broadcast/resynth`, `RE:1053-1078`). The select step stays inside Hear (TRK-25).
 - Unused code: `SpotifyBridge.control` (no route) (`SB:586-604`); `RadioEngine.triggerTellMeNow` (no route) (`RE:1027-1051`); the pipeline `mode` parameter (never read) (`RP:682`); `sentenceTimings` (never filled) (`SB:807`, `SB:868`).
 
@@ -611,7 +607,7 @@ Every open question above keeps v19's behaviour on purpose; nothing was "fixed" 
 2. Kept: the two tier-A rules differ by path (RES-25, RES-34).
 3. Kept: highlights of 10–110 characters are accepted (RES-41).
 4. Kept: `voice_speed` is still not stored; `ensurePreparedNote`/`ensureNoteAudio` compare only the voice, and re-voicing a stored story in another voice does not record the speed.
-5. Kept: lookahead treats a mismatched segue as stale without auth (`core/src/engine/tests.rs::lookahead_treats_a_mismatched_segue_as_stale_even_signed_out`).
+5. Moot: segues were removed on 2026-12-11.
 6. Kept: `play_note` with an id selects first, which cancels pending live work (`AppCore::play_note`).
 7. Kept: a Fish 401 reads as a ChatGPT session expiry (`core/src/errors.rs::fish_401_reads_as_an_expired_chatgpt_session_like_v19`, `core/src/engine/tests.rs::errors_are_set_and_cleared_where_v19_did`).
 8. Kept: any ChatGPT token row reports `chatgpt_oauth` (STO-16).

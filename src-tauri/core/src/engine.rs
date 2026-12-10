@@ -12,9 +12,9 @@
 //! `hasReceivedFirstLiveTrack`). Here they are two values:
 //!
 //! - [`LiveTrack`]: the song Spotify is on (`None` until the first one, which
-//!   is the boot track). It carries when it started, the note that becomes
-//!   segue context once the listener has stayed long enough, and the up-next
-//!   key it was already pre-ducked for.
+//!   is the boot track). It carries when it started, the note whose angle
+//!   counts as recently used once the listener has stayed long enough, and the
+//!   up-next key it was already pre-ducked for.
 //! - [`LiveJob`]: the one piece of live work that may still change the card.
 //!   Its `seq` is the generation every async step re-checks (work for an older
 //!   generation is dropped, TRK-05); its `cancel` token stops the settle wait
@@ -57,7 +57,7 @@ use crate::glue::resolve_audio_path;
 use crate::keys::make_track_key;
 use crate::player::{AudioOut, PlayerBridge, PlayerReading, TransientErrorFilter};
 use crate::queue::QueueSource;
-use crate::research::{expected_segue_label, PrepareMode, PrepareOptions, ResearchPipeline};
+use crate::research::{PrepareMode, PrepareOptions, ResearchPipeline};
 use crate::secrets::SecretStore;
 use crate::store::{Store, CHAT_HISTORY_LIMIT};
 use crate::tts::Tts;
@@ -103,7 +103,7 @@ pub struct EngineTiming {
     pub rapid_window: Duration,
     /// Queue refresh after settling on a song.
     pub queue_delay: Duration,
-    /// Listening time before a song's story counts as segue context.
+    /// Listening time before a song's story angle counts as recently used.
     pub context_dwell: Duration,
     /// On the boot track, past this position the host stays quiet (card only).
     pub mid_song_boot_sec: f64,
@@ -180,7 +180,7 @@ struct LiveJob {
 struct LiveTrack {
     key: String,
     entered_at: Instant,
-    /// This song's story, promoted to segue context after the dwell (LOOK-13).
+    /// This song's story; its angle counts as recently used after the dwell (LOOK-13).
     context_candidate: Option<BroadcastNote>,
     /// The up-next key already pre-ducked for (DUCK-14).
     pre_ducked_for: Option<String>,
@@ -191,8 +191,6 @@ struct LiveTrack {
 struct ChangeMeta {
     is_boot_track: bool,
     is_rapid_skipping: bool,
-    /// Time spent on the previous song (`None` for the boot track).
-    prev_track_dwell: Option<Duration>,
 }
 
 type PrepareResult = Result<Option<BroadcastNote>, Arc<anyhow::Error>>;
@@ -208,8 +206,6 @@ struct State {
     last_error: Option<String>,
     live_track: Option<LiveTrack>,
     job: LiveJob,
-    /// The last song's story that counts as segue context (`lastLiveBroadcastNote`).
-    segue_context: Option<BroadcastNote>,
     recent_categories: Vec<FactCategory>,
     recent_skips: Vec<Instant>,
     transient: TransientErrorFilter,
@@ -264,7 +260,6 @@ impl State {
             self.recent_categories.insert(0, cat);
             self.recent_categories.truncate(RECENT_CATEGORIES);
         }
-        self.segue_context = Some(note);
     }
 }
 
@@ -327,7 +322,6 @@ struct LiveChange {
     force_upgrade: bool,
     meta: Option<ChangeMeta>,
     settings: AppSettings,
-    prev_live_note: Option<BroadcastNote>,
     is_mid_song_boot: bool,
     in_flight: Option<SharedPrepare>,
 }
@@ -382,7 +376,6 @@ impl RadioEngine {
                     phase: LivePhase::Idle,
                     cancel: CancellationToken::new(),
                 },
-                segue_context: None,
                 recent_categories: Vec::new(),
                 recent_skips: Vec::new(),
                 transient: TransientErrorFilter::default(),
@@ -682,7 +675,6 @@ impl RadioEngine {
                 true,
                 Some(seq),
                 None,
-                None,
             )
             .await;
         self.lock().set_phase(seq, LivePhase::Idle);
@@ -798,11 +790,9 @@ impl RadioEngine {
     ) -> anyhow::Result<()> {
         let now = Instant::now();
         let is_boot_track = st.live_track.is_none();
-        let mut prev_track_dwell = None;
         if let Some(prev) = st.live_track.take() {
-            // The previous song becomes segue context only if the listener stayed (LOOK-13).
+            // The previous song's angle counts only if the listener stayed (LOOK-13).
             let dwell = now.saturating_duration_since(prev.entered_at);
-            prev_track_dwell = Some(dwell);
             if let Some(candidate) = prev.context_candidate {
                 if dwell >= self.timing.context_dwell {
                     st.record_live_note(candidate);
@@ -830,7 +820,6 @@ impl RadioEngine {
             Some(ChangeMeta {
                 is_boot_track,
                 is_rapid_skipping,
-                prev_track_dwell,
             }),
         )
     }
@@ -844,13 +833,15 @@ impl RadioEngine {
         key: &str,
     ) -> anyhow::Result<()> {
         let dwell = self.timing.context_dwell;
-        let segue_id = st.segue_context.as_ref().map(|n| n.id.clone());
-        let promote = st.live_track.as_ref().and_then(|t| {
-            let c = t.context_candidate.as_ref()?;
-            (c.track_key == key
-                && segue_id.as_deref() != Some(c.id.as_str())
-                && Instant::now().saturating_duration_since(t.entered_at) >= dwell)
-                .then(|| c.clone())
+        // Counted once: the candidate is taken when promoted.
+        let promote = st.live_track.as_mut().and_then(|t| {
+            let ready = t.context_candidate.as_ref().is_some_and(|c| c.track_key == key)
+                && Instant::now().saturating_duration_since(t.entered_at) >= dwell;
+            if ready {
+                t.context_candidate.take()
+            } else {
+                None
+            }
         });
         if let Some(note) = promote {
             st.record_live_note(note);
@@ -923,14 +914,6 @@ impl RadioEngine {
         let track_key = make_track_key(&track.artist, &track.name);
         let (seq, cancel) = st.next_job(LivePhase::Idle, true);
         let settings = self.settings()?;
-        // The previous song's story is segue context unless it was skipped quickly (TRK-15).
-        let skipped_prev_quickly = meta
-            .and_then(|m| m.prev_track_dwell)
-            .is_some_and(|d| d < self.timing.context_dwell);
-        let prev_live_note = st
-            .segue_context
-            .clone()
-            .filter(|n| !skipped_prev_quickly && n.track_key != track_key);
         let is_mid_song_boot = meta.is_some_and(|m| m.is_boot_track)
             && !force_upgrade
             && st.spotify.position_sec >= self.timing.mid_song_boot_sec;
@@ -947,7 +930,6 @@ impl RadioEngine {
             force_upgrade,
             meta,
             settings,
-            prev_live_note,
             is_mid_song_boot,
             in_flight,
         };
@@ -1018,17 +1000,11 @@ impl RadioEngine {
 
         let cached = self.store.get_latest_broadcast_for_track(key)?;
         let auth = has_auth(settings);
-        let expected_segue = expected_segue_label(c.prev_live_note.as_ref());
-        let has_stale_segue = auth
-            && cached
-                .as_ref()
-                .and_then(|n| n.segue_from.as_ref())
-                .is_some_and(|from| Some(from) != expected_segue.as_ref());
         let is_temporary = cached
             .as_ref()
             .is_some_and(|n| n.source_mode == SourceMode::MinimalId);
         let needs_fresh_research =
-            c.force_upgrade || cached.is_none() || (is_temporary && auth) || has_stale_segue;
+            c.force_upgrade || cached.is_none() || (is_temporary && auth);
 
         let will_speak_immediately = {
             let st = self.lock();
@@ -1139,9 +1115,6 @@ impl RadioEngine {
             self.emit_locked(&st);
         }
 
-        // Only a stale segue to rewrite: still ready at the start of the song (SPK-06).
-        let only_stale_segue = cached.is_some() && !is_temporary && has_stale_segue && !c.force_upgrade;
-
         let settle = if c.force_upgrade || c.is_mid_song_boot {
             Duration::ZERO
         } else if c.meta.is_some_and(|m| m.is_rapid_skipping) {
@@ -1191,7 +1164,6 @@ impl RadioEngine {
                 settings.voice_speed,
                 c.force_upgrade || (is_temporary && auth),
                 Some(c.seq),
-                Some(c.prev_live_note.clone()),
                 Some(c.cancel.clone()),
             )
             .await?;
@@ -1203,10 +1175,7 @@ impl RadioEngine {
         st.set_phase(c.seq, LivePhase::Idle);
         if let Some(note) = note {
             if let Some(t) = st.live_track.as_mut() {
-                t.context_candidate = Some(note.clone());
-            }
-            if !c.is_mid_song_boot && only_stale_segue {
-                self.maybe_auto_speak(&st, note, settings.clone());
+                t.context_candidate = Some(note);
             }
         }
         Ok(())
@@ -1242,8 +1211,7 @@ impl RadioEngine {
     }
 
     /// `ensurePreparedNote`: the live song's story, researched and voiced if needed
-    /// (TRK-17..20). `previous_note`: `None` uses the last segue context (if it is
-    /// another song); `Some(x)` uses `x`.
+    /// (TRK-17..20).
     #[allow(clippy::too_many_arguments)]
     async fn ensure_prepared_note(
         self: &Arc<Self>,
@@ -1252,7 +1220,6 @@ impl RadioEngine {
         voice_speed: f64,
         force_refresh: bool,
         expected_seq: Option<u64>,
-        previous_note: Option<Option<BroadcastNote>>,
         cancel: Option<CancellationToken>,
     ) -> anyhow::Result<Option<BroadcastNote>> {
         let key = make_track_key(&track.artist, &track.name);
@@ -1282,20 +1249,9 @@ impl RadioEngine {
                 && cached
                     .as_ref()
                     .is_some_and(|n| n.source_mode == SourceMode::MinimalId);
-            let prev_for_segue = match previous_note {
-                Some(given) => given,
-                None => st.segue_context.clone().filter(|n| n.track_key != key),
-            };
-            let expected_segue = expected_segue_label(prev_for_segue.as_ref());
-            let has_stale_segue = auth
-                && cached
-                    .as_ref()
-                    .and_then(|n| n.segue_from.as_ref())
-                    .is_some_and(|from| Some(from) != expected_segue.as_ref());
-            let base = cached.filter(|_| !upgrade_minimal && !has_stale_segue);
+            let base = cached.filter(|_| !upgrade_minimal);
             let opts = PrepareOptions {
                 track: track.clone(),
-                previous_note: prev_for_segue,
                 recent_categories: st.recent_categories.clone(),
                 voice_id,
                 voice_speed: Some(voice_speed),
@@ -1629,18 +1585,7 @@ impl RadioEngine {
                 && existing
                     .as_ref()
                     .is_some_and(|n| n.source_mode == SourceMode::MinimalId);
-            // Segue only from the song actually playing (LOOK-06).
-            let live_prev = st
-                .segue_context
-                .clone()
-                .filter(|n| Some(&n.track_key) == active.as_ref());
-            let expected_segue = expected_segue_label(live_prev.as_ref());
-            // No auth check here, unlike the live path (open question 5).
-            let has_stale_segue = existing
-                .as_ref()
-                .and_then(|n| n.segue_from.as_ref())
-                .is_some_and(|from| Some(from) != expected_segue.as_ref());
-            let usable = existing.clone().filter(|_| !needs_upgrade && !has_stale_segue);
+            let usable = existing.clone().filter(|_| !needs_upgrade);
 
             let already_ready = usable.as_ref().is_some_and(|n| {
                 n.tier == StoryTier::C || self.is_audio_ready_for_voice(n, &settings)
@@ -1684,7 +1629,6 @@ impl RadioEngine {
 
             let opts = PrepareOptions {
                 track: next_track.clone(),
-                previous_note: live_prev,
                 recent_categories: st.recent_categories.clone(),
                 voice_id: settings.voice_id,
                 voice_speed: Some(settings.voice_speed),

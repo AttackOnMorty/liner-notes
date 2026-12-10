@@ -1,4 +1,4 @@
-//! Research prompts, copied character for character from v19 `server/research-pipeline.ts`.
+//! Research prompts, from v19 `server/research-pipeline.ts` minus the segue (removed 2026-12-11).
 //! Each `${name}` placeholder stands where the TypeScript template interpolated an
 //! expression; [`fill`] substitutes them in one pass, so a value that happens to
 //! contain `${...}` is never expanded again.
@@ -17,24 +17,16 @@ SPOKEN TEXT
 - No URLs, citation markers or Markdown.
 - Name the artist and the song once, wherever it fits naturally.
 - Each sentence must make sense on its own: name the person, film or record instead of pointing back with "the film" or "that album".
-- At most 60 words, segue included; a thin story should be shorter. Never pad.
+- At most 60 words; a thin story should be shorter. Never pad.
 - Avoid: "Hey", "Welcome back", "Alright", "fun fact", "did you know", "dive into", "masterpiece", "iconic", "sonic tapestry", "hauntingly beautiful", "resonates", and late-night clichés like "if you're still awake" or "settle in".
 - Vary how you open and close; don't fall into a fixed pattern."##;
 
 pub const CATEGORY_GUIDANCE_TEMPLATE: &str = r##"If two stories are equally strong, prefer one whose angle isn't among the recently used: ${recent_categories}."##;
 
-pub const KNOWN_ABOUT_TEMPLATE: &str = r##" Known about it: ${claim}"##;
-
-pub const PREV_CONTEXT_TEMPLATE: &str = r##"Previous track: ${prev_artist}, "${prev_title}".${known_about}
-Link to it in one short clause only if a source you found, or a fact given here, shows a real connection (same person, band, label, city or sample). Otherwise don't mention it and set "usedSegue": false."##;
-
-pub const NO_SEGUE_CONTEXT: &str = r##"No segue; set "usedSegue": false."##;
-
 pub const OFFLINE_PROMPT_TEMPLATE: &str = r##"Write the spoken note for this track using only the verified facts below. No other facts are available.
 
 Track: "${clean_title}" by ${artist} (album: ${album}; Spotify year ${year}, which may be a reissue date)
 ${category_guidance}
-${prev_context}
 
 FACTS:
 ${facts_json}
@@ -45,7 +37,6 @@ Tell the facts as one story with a turn and end on the payoff. Every sentence th
 Return JSON only:
 {
   "hookDimension": "2-4 word label for the story's angle",
-  "usedSegue": false,
   "highlightPhrase": "...",
   "lines": [
     { "text": "...", "factRefs": [0] }
@@ -60,7 +51,6 @@ Artist: "${artist}"
 Album: "${album}"
 Spotify year: ${year} (may be a reissue or compilation date, not the original release)
 ${category_guidance}
-${prev_context}
 
 RESEARCH
 - Look for the story a casual listener would remember and retell: how the song came to be (what it started as and what changed), what the artist said it is about, what it was made for (anime, drama, film, game or ad tie-in), a sample's origin, or what happened to this recording afterwards (such as a film or TV placement). Prefer a story with a turn over an isolated detail. Use a credit, gear or release detail as the story only when no story with a turn exists; a specific verified detail still beats an empty result.
@@ -87,7 +77,6 @@ Return JSON only:
 {
   "year": null,
   "hookDimension": "2-4 word label for the story's angle",
-  "usedSegue": false,
   "highlightPhrase": "...",
   "facts": [
     {
@@ -147,86 +136,6 @@ pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Reads the template literal that starts after `marker` in the TypeScript source,
-    /// with every `${expression}` (braces matched) reduced to `${}`.
-    fn ts_template(src: &str, marker: &str) -> String {
-        let idx = src
-            .find(marker)
-            .unwrap_or_else(|| panic!("marker {marker:?} not found"));
-        let open = idx + src[idx..].find('`').expect("opening backtick");
-        let chars: Vec<char> = src[open + 1..].chars().collect();
-        let mut out = String::new();
-        let mut i = 0;
-        loop {
-            let c = chars[i];
-            if c == '`' {
-                break;
-            }
-            if c == '$' && chars[i + 1] == '{' {
-                let mut depth = 0;
-                let mut k = i + 1;
-                loop {
-                    match chars[k] {
-                        '{' => depth += 1,
-                        '}' => {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
-                        }
-                        _ => {}
-                    }
-                    k += 1;
-                }
-                out.push_str("${}");
-                i = k + 1;
-                continue;
-            }
-            out.push(c);
-            i += 1;
-        }
-        out
-    }
-
-    fn blank_placeholders(template: &str) -> String {
-        regex::Regex::new(r"\$\{[a-z_]+\}")
-            .unwrap()
-            .replace_all(template, "$${}")
-            .into_owned()
-    }
-
-    #[test]
-    fn prompts_match_the_typescript_source_character_for_character() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../server/research-pipeline.ts"
-        );
-        let Ok(src) = std::fs::read_to_string(path) else {
-            eprintln!("skipping prompt parity check: {path} is gone");
-            return;
-        };
-        let cases = [
-            ("const STYLE_CONTRACT = `", STYLE_CONTRACT),
-            ("? `If two stories", CATEGORY_GUIDANCE_TEMPLATE),
-            ("? ` Known about it:", KNOWN_ABOUT_TEMPLATE),
-            ("? `Previous track:", PREV_CONTEXT_TEMPLATE),
-            (": `No segue;", NO_SEGUE_CONTEXT),
-            ("const offlinePrompt = `", OFFLINE_PROMPT_TEMPLATE),
-            ("const combinedPrompt = `", LIVE_PROMPT_TEMPLATE),
-            (
-                "const prompt = `This spoken note",
-                CAP_REWRITE_PROMPT_TEMPLATE,
-            ),
-        ];
-        for (marker, ours) in cases {
-            assert_eq!(
-                blank_placeholders(ours),
-                ts_template(&src, marker),
-                "prompt at {marker:?}"
-            );
-        }
-    }
 
     #[test]
     fn fill_substitutes_once_without_re_expanding_values() {

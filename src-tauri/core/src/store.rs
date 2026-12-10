@@ -63,7 +63,6 @@ const SCHEMA: &str = "
     track_json TEXT NOT NULL,
     tier TEXT NOT NULL,
     hook_dimension TEXT NOT NULL,
-    segue_from TEXT,
     script TEXT NOT NULL,
     highlight_phrase TEXT,
     facts_json TEXT NOT NULL,
@@ -92,7 +91,7 @@ const SCHEMA: &str = "
 ";
 
 const BROADCAST_COLUMNS: &str =
-    "id, track_key, track_json, tier, hook_dimension, segue_from, script, \
+    "id, track_key, track_json, tier, hook_dimension, script, \
      highlight_phrase, facts_json, voice_id, audio_url, audio_duration_sec, \
      accent_palette_json, source_mode, created_at";
 
@@ -394,7 +393,7 @@ impl Store {
         self.conn().execute(
             &format!(
                 "INSERT INTO broadcasts ({BROADCAST_COLUMNS})
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(id) DO UPDATE SET
                    voice_id = excluded.voice_id,
                    audio_url = excluded.audio_url,
@@ -407,7 +406,6 @@ impl Store {
                 serde_json::to_string(&note.track)?,
                 enum_str(&note.tier)?,
                 note.hook_dimension,
-                note.segue_from,
                 note.script,
                 note.highlight_phrase,
                 serde_json::to_string(&note.verified_facts)?,
@@ -595,19 +593,18 @@ fn row_to_broadcast(r: &Row) -> rusqlite::Result<BroadcastNote> {
         track,
         tier: enum_col(r, 3)?,
         hook_dimension: r.get(4)?,
-        segue_from: non_empty(r.get(5)?),
-        script: r.get(6)?,
-        highlight_phrase: non_empty(r.get(7)?),
-        verified_facts: parse_json_or(r.get::<_, Option<String>>(8)?, Vec::new()),
-        voice_id: enum_col(r, 9)?,
+        script: r.get(5)?,
+        highlight_phrase: non_empty(r.get(6)?),
+        verified_facts: parse_json_or(r.get::<_, Option<String>>(7)?, Vec::new()),
+        voice_id: enum_col(r, 8)?,
         voice_speed: None,
-        audio_url: non_empty(r.get(10)?),
-        audio_duration_sec: r.get::<_, Option<f64>>(11)?.filter(|d| *d != 0.0),
+        audio_url: non_empty(r.get(9)?),
+        audio_duration_sec: r.get::<_, Option<f64>>(10)?.filter(|d| *d != 0.0),
         accent_palette: r
-            .get::<_, Option<String>>(12)?
+            .get::<_, Option<String>>(11)?
             .and_then(|raw| serde_json::from_str(&raw).ok()),
-        source_mode: enum_col(r, 13)?,
-        created_at: r.get(14)?,
+        source_mode: enum_col(r, 12)?,
+        created_at: r.get(13)?,
     })
 }
 
@@ -795,15 +792,16 @@ fn copy_legacy_rows(
     // Broadcasts: skip seeded fixtures and rows the typed reader would reject. A
     // story voiced with a voice that no longer exists keeps its text but loses its
     // audio, so it is re-voiced with the current voice (as v19 did on mismatch).
+    // The old segue_from column is not copied (segues were removed).
     let mut stmt = legacy.prepare(&format!(
         "SELECT {BROADCAST_COLUMNS} FROM broadcasts ORDER BY rowid"
     ))?;
     let mut rows = stmt.query([])?;
-    let placeholders = vec!["?"; 15].join(", ");
+    let placeholders = vec!["?"; 14].join(", ");
     let insert =
         format!("INSERT OR IGNORE INTO broadcasts ({BROADCAST_COLUMNS}) VALUES ({placeholders})");
     while let Some(row) = rows.next()? {
-        let mut values: Vec<Value> = (0..15)
+        let mut values: Vec<Value> = (0..14)
             .map(|i| row.get::<_, Value>(i))
             .collect::<rusqlite::Result<_>>()?;
         let text = |v: &Value| match v {
@@ -811,15 +809,15 @@ fn copy_legacy_rows(
             _ => String::new(),
         };
         let tier_ok = matches!(text(&values[3]).as_str(), "A" | "B" | "C" | "D");
-        let mode_ok = matches!(text(&values[13]).as_str(), "live_research" | "minimal_id");
+        let mode_ok = matches!(text(&values[12]).as_str(), "live_research" | "minimal_id");
         if !tier_ok || !mode_ok {
             report.broadcasts_skipped += 1;
             continue;
         }
-        if serde_json::from_value::<VoiceId>(serde_json::Value::String(text(&values[9]))).is_err() {
-            values[9] = Value::Text(DEFAULT_VOICE_ID.as_str().into());
+        if serde_json::from_value::<VoiceId>(serde_json::Value::String(text(&values[8]))).is_err() {
+            values[8] = Value::Text(DEFAULT_VOICE_ID.as_str().into());
+            values[9] = Value::Null;
             values[10] = Value::Null;
-            values[11] = Value::Null;
         }
         report.broadcasts += tx.execute(&insert, rusqlite::params_from_iter(values))?;
     }
@@ -892,7 +890,6 @@ mod tests {
             },
             tier: StoryTier::C,
             hook_dimension: "minimal_id".into(),
-            segue_from: None,
             script: format!("{title} by {artist}."),
             highlight_phrase: None,
             verified_facts: vec![],
@@ -1306,7 +1303,10 @@ mod tests {
     fn legacy_broadcast(legacy: &Connection, n: &BroadcastNote, voice: &str, source_mode: &str) {
         legacy
             .execute(
-                &format!("INSERT INTO broadcasts ({BROADCAST_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+                "INSERT INTO broadcasts (id, track_key, track_json, tier, hook_dimension, segue_from, script, \
+                 highlight_phrase, facts_json, voice_id, audio_url, audio_duration_sec, \
+                 accent_palette_json, source_mode, created_at) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 params![
                     n.id,
                     n.track_key,
@@ -1503,10 +1503,10 @@ mod tests {
         let migrated = store.get_broadcast_by_id("note-real").unwrap().unwrap();
         assert_eq!(migrated.audio_url.as_deref(), Some("/audio/story.mp3"));
         assert_eq!(migrated.tier, StoryTier::B);
-        assert_eq!(
-            migrated.segue_from.as_deref(),
-            Some("Portishead — Glory Box")
-        );
+        // Columns line up after dropping the old segue_from column.
+        assert_eq!(migrated.highlight_phrase.as_deref(), Some("Sound Forge"));
+        assert_eq!(migrated.audio_duration_sec, Some(27.35));
+        assert_eq!(migrated.source_mode, crate::types::SourceMode::LiveResearch);
         let revoiced = store.get_broadcast_by_id("note-kokoro").unwrap().unwrap();
         assert_eq!(revoiced.voice_id, VoiceId::FishAdrian);
         assert_eq!(revoiced.audio_url, None);
