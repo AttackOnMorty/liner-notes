@@ -96,7 +96,7 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 - **TRK-22** If ducked/speaking when a change arrives: `willSpeakImmediately` → keep the duck and cut only the voice (DUCK-13); otherwise full restore (DUCK-12). `willSpeakImmediately = !midSongBoot && !needsFreshResearch && cached && playing && within 72% window && speakable && audio ready for voice` (`RE:706-721`).
   Test: `core/src/engine/tests.rs::speaking_into_a_ready_song_keeps_the_duck_otherwise_the_music_comes_back`
 - **TRK-23** Scene A superseded while it would have spoken → restore volume if ducked (`RE:764-768`).
-  Test: none: unreachable in v19 and in the port. willSpeakImmediately needs the audio ready, so Scene A skips voicing and reaches the sequence check without awaiting; nothing can supersede it in between. The guard is kept as in v19
+  Test: `core/src/engine/tests.rs::a_ready_song_skipped_before_it_speaks_gives_the_volume_back` (the guard inside Scene A itself never fires: with the audio ready there is no await before its sequence check, so nothing can supersede it there; the volume comes back through the next song's TRK-22 check, which this test covers. The guard is kept as in v19)
 - **TRK-24** Press play from start: previous state ≠ playing, now playing, track present, `positionSec < 1.5`, trackKey == `lastSeenLiveTrackKey`, `currentNote.trackKey` == that key, no `researchProgress` → auto-speak `currentNote` (SPK-03) (`RE:345-357`).
   Test: `core/src/engine/tests.rs::pressing_play_at_the_start_reads_the_story_but_resuming_mid_song_does_not`; `core/src/engine/tests.rs::press_play_needs_a_position_under_1_5s_and_no_research_in_progress` (ported from vitest "reads the prepared story when play is pressed at the start…" T:661)
 - **TRK-25** Select history note: bump seq, cancel settle/queue-refresh/live abort, `currentNote = note`, clear progress and error, emit; unknown id → null (`RE:249-260`).
@@ -539,9 +539,9 @@ Each HTTP route becomes a Tauri command; the SSE stream becomes an event. Inputs
 - **API-19** `lastError` in the snapshot = engine error ?? player permission error (POLL-10) (`RE:170`).
   Test: `core/src/engine/tests.rs::snapshots_emit_only_on_real_changes_never_on_position`
 - **API-20** UI reads backend state as: setup screen when (auth none OR no Fish key OR Spotify not connected) AND no `currentNote`; voice busy = `ducking.active && phase != "restoring"`; Hear passes `currentNote.id`; tier C shows "No liner notes for this pressing — just letting it spin." without Hear; refresh disabled while `researchProgress` (`web/src/App.tsx:683-700`, `1091-1095`, `795`).
-  Test: manual: UI behaviour (web/), not in core
-- **API-21** UI fetches the full state if no event arrives within 250 ms of subscribing (`web/src/App.tsx:568-586`).
-  Test: manual: UI behaviour (web/), not in core
+  Test: `core/src/app/tests.rs::the_snapshot_has_what_the_setup_and_voice_busy_checks_read` (the fields the setup and voice-busy checks read; `ducking.active` stays on while restoring); `core/src/app/tests.rs::select_and_hear_report_missing_stories` (Hear with the card's id plays that card); `core/src/engine/tests.rs::tier_c_and_d_stories_are_never_spoken_automatically`; `core/src/engine/tests.rs::an_uncached_song_shows_searching_at_once` (`researchProgress` set during research). The drawing itself stays in web/src/App.tsx
+- **API-21** UI fetches the full state if no event arrives within 250 ms of subscribing (`web/src/App.tsx:568-586`). In the port the UI fetches once as soon as it is listening, so no change can be missed and no 250 ms wait is needed (`web/src/App.tsx`, `subscribeRadioEvents`).
+  Test: `core/src/app/tests.rs::get_snapshot_returns_the_full_state_without_waiting_for_an_event`; `core/src/engine/tests.rs::subscribers_get_the_current_snapshot_then_only_changes`
 
 ## 12. Error mapping (ERR)
 
@@ -641,7 +641,7 @@ Other v19 behaviour kept although it looks accidental:
 - The 50 s research timeout counts as an abort ("…aborted due to timeout"), so it clears progress without showing an error (`core/src/engine/tests.rs::research_errors_show_friendly_and_timeouts_stay_silent`).
 - A refresh or a return to live bumps the sequence without aborting research already in flight; that research finishes and its result is dropped.
 - The in-flight entry for a song is removed when any prepare for it finishes, even if a newer one replaced it.
-- TRK-23's guard is unreachable (see its Test line) and is kept anyway.
+- TRK-23's guard inside Scene A is unreachable (see its Test line) and is kept anyway; the rule's outcome is tested through TRK-22.
 - A sign-in that fails in the browser is only logged, as v19 only showed it on the result page.
 
 Where the port differs on purpose:

@@ -271,3 +271,67 @@ async fn card_commands_forward_to_the_engine() {
     a.core.return_to_live().await.unwrap();
     a.core.stop_listening().await.unwrap();
 }
+
+// API-20, backend half: the snapshot carries every field the UI's setup check
+// reads, and keeps `ducking.active` on while the music fades back up, which is
+// why the UI excludes "restoring" from "voice busy". (Hear passing the card's id
+// is `select_and_hear_report_missing_stories`.)
+#[tokio::test(start_paused = true)]
+async fn the_snapshot_has_what_the_setup_and_voice_busy_checks_read() {
+    let a = app_with(
+        Options {
+            chatgpt: false,
+            spotify_queue: false,
+            ..Options::default()
+        },
+        None,
+    );
+    let s = a.core.get_snapshot().await.unwrap();
+    assert_eq!(s.settings.openai_auth_mode, crate::types::OpenAiAuthMode::None);
+    assert!(!s.settings.has_fish_api_key);
+    assert!(!s.settings.spotify_queue_connected);
+    assert!(s.current_note.is_none(), "nothing on the card: the UI shows setup");
+
+    let patch = SettingsPatch {
+        fish_api_key: Some(Some("fish-test".into())),
+        ..Default::default()
+    };
+    a.core.update_settings(patch).await.unwrap();
+    a.h.secrets.save_oauth_token(&token(OAuthProvider::Chatgpt)).unwrap();
+    a.h.secrets.save_oauth_token(&token(OAuthProvider::Spotify)).unwrap();
+    let s = a.core.get_snapshot().await.unwrap();
+    assert_eq!(s.settings.openai_auth_mode, crate::types::OpenAiAuthMode::ChatgptOauth);
+    assert!(s.settings.has_fish_api_key);
+    assert!(s.settings.spotify_queue_connected);
+
+    let t = track("v", "Voice", "Busy");
+    let n = a.h.ready_note(&t, "v", StoryTier::A);
+    a.h.player.set(playing(&t, 30.0));
+    a.core.play_note(Some(n.id)).await.unwrap();
+    let rx = a.core.subscribe_snapshots();
+    let mut saw_restoring = false;
+    for _ in 0..100 {
+        advance(100).await;
+        let d = rx.borrow().ducking.clone();
+        if d.phase == DuckingPhase::Restoring {
+            assert!(d.active, "still active while the music comes back up");
+            saw_restoring = true;
+        }
+    }
+    assert!(saw_restoring);
+}
+
+// API-21, backend half: the UI asks for the state once it is listening, and
+// get_snapshot always returns the full current state, including the history
+// the slim event snapshots leave out.
+#[tokio::test(start_paused = true)]
+async fn get_snapshot_returns_the_full_state_without_waiting_for_an_event() {
+    let a = app();
+    let n = a.h.unvoiced_note(&track("f", "Full", "State"), "f", StoryTier::A);
+    a.core.select_broadcast(n.id.clone()).await.unwrap();
+    let event = a.core.subscribe_snapshots().borrow().clone();
+    assert!(event.recent_notes.is_empty(), "events are slim");
+    let full = a.core.get_snapshot().await.unwrap();
+    assert_eq!(full.current_note.unwrap().id, n.id);
+    assert_eq!(full.recent_notes.len(), 1);
+}

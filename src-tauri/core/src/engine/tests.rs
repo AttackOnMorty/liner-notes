@@ -672,6 +672,31 @@ async fn speaking_into_a_ready_song_keeps_the_duck_otherwise_the_music_comes_bac
     assert_eq!(ducking_phase(&e), DuckingPhase::Idle);
 }
 
+// TRK-23: a ready song that would have spoken is replaced before its voice
+// starts, by a song with nothing ready: the duck it was handed is given back.
+// (Inside Scene A nothing can supersede it, so the guard there never fires;
+// the next song's TRK-22 check is what restores the volume.)
+#[tokio::test(start_paused = true)]
+async fn a_ready_song_skipped_before_it_speaks_gives_the_volume_back() {
+    let (h, e) = setup();
+    let t1 = track("s1", "Skip", "One");
+    let t2 = track("s2", "Skip", "Two");
+    h.ready_note(&t1, "s1-note", StoryTier::A);
+    h.ready_note(&t2, "s2-note", StoryTier::A);
+    poll(&h, &e, playing(&t1, 0.5)).await;
+    advance(1_000).await;
+    assert_eq!(h.player.volume(), 52.0);
+
+    poll(&h, &e, playing(&t2, 0.2)).await;
+    advance(10).await;
+    assert_eq!(h.player.volume(), 52.0, "duck handed over to the ready song");
+    poll(&h, &e, playing(&track("s3", "Not", "Ready"), 0.1)).await;
+    advance(1_000).await;
+    assert_eq!(h.player.volume(), 80.0);
+    assert_eq!(ducking_phase(&e), DuckingPhase::Idle);
+    assert_eq!(h.audio.play_count(), 1, "the skipped song never spoke");
+}
+
 #[tokio::test(start_paused = true)]
 async fn press_play_needs_a_position_under_1_5s_and_no_research_in_progress() {
     let (h, e) = setup();
