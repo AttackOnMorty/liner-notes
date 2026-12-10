@@ -17,7 +17,7 @@ use std::sync::{Arc, LazyLock};
 use chrono::{Datelike, SecondsFormat};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -74,20 +74,8 @@ const ACCENT_PALETTES: [[&str; 3]; 6] = [
 // Persistence and options
 // ---------------------------------------------------------------------------
 
-/// A track's verified facts, reused for offline rewrites (mirrors `FactSheetRecord` in db.ts).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FactSheetRecord {
-    pub track_key: String,
-    pub artist: String,
-    /// The normalized title.
-    pub title: String,
-    pub album: String,
-    pub facts: Vec<VerifiedFact>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary_context: Option<String>,
-    pub updated_at: String,
-}
+/// A track's verified facts, reused for offline rewrites (stored by [`crate::store::Store`]).
+pub use crate::store::FactSheetRecord;
 
 /// What the pipeline reads and writes. The store module implements it.
 pub trait ResearchStore: Send + Sync {

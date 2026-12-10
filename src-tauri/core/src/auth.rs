@@ -47,36 +47,10 @@ pub mod keys {
     pub const OPENAI_API_KEY: &str = "openai_api_key";
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Provider {
-    Chatgpt,
-    Spotify,
-}
-
-impl Provider {
-    /// The `oauth_tokens.provider` column value.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Provider::Chatgpt => "chatgpt",
-            Provider::Spotify => "spotify",
-        }
-    }
-}
-
-/// Mirrors `OAuthTokenRecord` in `server/db.ts` (one row of `oauth_tokens`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct OAuthTokenRecord {
-    pub provider: Provider,
-    pub access_token: String,
-    pub refresh_token: Option<String>,
-    /// Unix epoch milliseconds.
-    pub expires_at: Option<i64>,
-    pub client_id: Option<String>,
-    pub email: Option<String>,
-    pub raw_json: Option<String>,
-    /// ISO-8601 with milliseconds, like `new Date().toISOString()`.
-    pub updated_at: String,
-}
+/// The OAuth provider a token belongs to, and the token record itself: the same types
+/// the [`crate::secrets::SecretStore`] persists, so the app's [`TokenStore`] is a thin
+/// adapter.
+pub use crate::secrets::{OAuthProvider as Provider, OAuthTokenRecord};
 
 /// Where tokens and sign-in settings live. The app implements this over the store and Keychain.
 pub trait TokenStore: Send + Sync {

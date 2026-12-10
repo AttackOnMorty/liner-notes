@@ -2,6 +2,8 @@
 
 pub mod auth;
 pub mod broadcaster;
+pub mod errors;
+pub mod glue;
 pub mod keys;
 pub mod llm;
 pub mod player;

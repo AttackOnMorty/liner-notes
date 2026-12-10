@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail};
+use anyhow::bail;
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -34,6 +34,15 @@ pub trait OpenAiCredentials: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("Aborted")]
 pub struct Aborted;
+
+/// The Responses call hit its 50s limit. v19 surfaced this as the fetch's
+/// `TimeoutError` ("The operation was aborted due to timeout"), which the engine
+/// treated as a silent abort; [`crate::errors`] maps it back to that message.
+#[derive(Debug, thiserror::Error)]
+#[error("OpenAI Responses API ({model}) timed out after 50s")]
+pub struct ResponsesTimeout {
+    pub model: String,
+}
 
 /// True when `err` is a cancellation (not a timeout or a server error).
 pub fn is_aborted(err: &anyhow::Error) -> bool {
@@ -275,7 +284,7 @@ impl LlmClient for OpenAiClient {
             biased;
             _ = cancel.cancelled() => Err(Aborted.into()),
             res = tokio::time::timeout(RESPONSES_TIMEOUT, self.stream_response(&req, &model)) => {
-                res.unwrap_or_else(|_| Err(anyhow!("OpenAI Responses API ({model}) timed out after 50s")))
+                res.unwrap_or_else(|_| Err(ResponsesTimeout { model: model.clone() }.into()))
             }
         }
     }
