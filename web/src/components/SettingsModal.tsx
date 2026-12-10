@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, Copy, Square, Volume2, X } from "lucide-react";
-import type { AppSettings, VoiceId } from "../../../shared/types";
+import type { AppSettings } from "../../../shared/types";
 import { VOICE_PRESETS } from "../../../shared/types";
 import {
   disconnectSpotifyQueue,
@@ -11,6 +11,8 @@ import {
   startSpotifyQueueOAuth,
   updateSettings,
 } from "../api";
+import { FISH_API_KEYS_URL, SPOTIFY_DASHBOARD_URL, SPOTIFY_REDIRECT_URI } from "../links";
+import { useTimedPlayback } from "../usePlayback";
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -18,7 +20,6 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-const SPOTIFY_REDIRECT_URI = "http://127.0.0.1:47821/oauth/spotify/callback";
 
 export function SettingsModal({
   settings,
@@ -34,25 +35,7 @@ export function SettingsModal({
   const [copiedRedirect, setCopiedRedirect] = useState(false);
   const [fishKey, setFishKey] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [previewingVoice, setPreviewingVoice] = useState<VoiceId | null>(null);
-  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
-  const previewSeqRef = useRef(0);
-
-  const stopPreviewAudio = () => {
-    previewSeqRef.current++;
-    if (previewAudioRef.current) {
-      previewAudioRef.current.pause();
-      previewAudioRef.current.currentTime = 0;
-      previewAudioRef.current = null;
-    }
-    setPreviewingVoice(null);
-  };
-
-  useEffect(() => {
-    return () => {
-      stopPreviewAudio();
-    };
-  }, []);
+  const preview = useTimedPlayback();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -66,45 +49,23 @@ export function SettingsModal({
 
   const handlePreview = async () => {
     const voiceId = settings.voiceId;
-    stopPreviewAudio();
-    const mySeq = ++previewSeqRef.current;
-    setPreviewingVoice(voiceId);
     setStatusMsg(null);
-
     try {
-      const { audioUrl } = await previewVoice(voiceId, settings.voiceSpeed);
-      if (mySeq !== previewSeqRef.current) return;
-      const audio = new Audio(audioUrl);
-      previewAudioRef.current = audio;
-      const done = () => {
-        if (previewAudioRef.current === audio) {
-          previewAudioRef.current = null;
-          setPreviewingVoice(null);
-        }
-      };
-      audio.onended = done;
-      audio.onerror = done;
-      await audio.play();
+      await preview.start(voiceId, () => previewVoice(voiceId, settings.voiceSpeed));
     } catch {
-      if (mySeq === previewSeqRef.current) {
-        setPreviewingVoice(null);
-        setStatusMsg(
-          settings.hasFishApiKey
-            ? "Couldn’t play the preview right now."
-            : "Connect Fish Audio to hear the voice."
-        );
-        setTimeout(() => setStatusMsg(null), 2400);
-      }
+      setStatusMsg(
+        settings.hasFishApiKey
+          ? "Couldn’t play the preview right now."
+          : "Connect Fish Audio to hear the voice."
+      );
+      setTimeout(() => setStatusMsg(null), 2400);
     }
   };
 
   const handleChatGptLogin = async () => {
     setStatusMsg("Opening browser…");
     try {
-      const { authUrl, openedExternally } = await startChatGptOAuth();
-      if (!openedExternally && authUrl) {
-        window.open(authUrl, "_blank", "noopener,noreferrer");
-      }
+      await startChatGptOAuth();
     } catch {
       setStatusMsg("Couldn’t start ChatGPT sign-in. Try again.");
       return;
@@ -116,12 +77,7 @@ export function SettingsModal({
     if (!spotifyClientId.trim()) return;
     setStatusMsg("Opening browser…");
     try {
-      const { authUrl, openedExternally } = await startSpotifyQueueOAuth(
-        spotifyClientId.trim()
-      );
-      if (!openedExternally && authUrl) {
-        window.open(authUrl, "_blank", "noopener,noreferrer");
-      }
+      await startSpotifyQueueOAuth(spotifyClientId.trim());
     } catch {
       setStatusMsg("Couldn’t connect Spotify. Check your Client ID.");
       return;
@@ -151,7 +107,7 @@ export function SettingsModal({
   };
 
   const voice = VOICE_PRESETS.find((v) => v.id === settings.voiceId) ?? VOICE_PRESETS[0];
-  const previewing = previewingVoice === voice.id;
+  const previewing = preview.state?.key === voice.id;
 
   return (
     <div className="ll-side-view ll-settings-page" role="dialog" aria-label="Settings">
@@ -172,7 +128,7 @@ export function SettingsModal({
           </div>
           <button
             className="ll-seg-btn with-icon"
-            onClick={() => (previewing ? stopPreviewAudio() : void handlePreview())}
+            onClick={() => (previewing ? preview.stop() : void handlePreview())}
           >
             {previewing ? <Square size={11} /> : <Volume2 size={13} />}
             {previewing ? "Stop" : "Preview"}
@@ -235,7 +191,7 @@ export function SettingsModal({
           ) : (
             <button
               className="ll-seg-btn"
-              onClick={() => void openExternalUrl("https://fish.audio/app/api-keys/")}
+              onClick={() => void openExternalUrl(FISH_API_KEYS_URL)}
             >
               Get key
             </button>
@@ -287,11 +243,11 @@ export function SettingsModal({
             <div>
               <strong>1.</strong> Open{" "}
               <a
-                href="https://developer.spotify.com/dashboard"
+                href={SPOTIFY_DASHBOARD_URL}
                 className="ll-source-link wide"
                 onClick={(e) => {
                   e.preventDefault();
-                  void openExternalUrl("https://developer.spotify.com/dashboard");
+                  void openExternalUrl(SPOTIFY_DASHBOARD_URL);
                 }}
               >
                 Spotify Developer Dashboard ↗

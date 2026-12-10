@@ -559,30 +559,25 @@ export function App() {
   const loadSnapshotNow = useCallback(() => {
     void fetchSnapshot()
       .then((s) => {
-        setSnapshot(s);
+        // A pushed snapshot that arrived first is newer: keep it.
+        setSnapshot((prev) => prev ?? s);
         setDaemonOnline(true);
       })
       .catch(() => setDaemonOnline(false));
   }, []);
 
   useEffect(() => {
-    let receivedInitial = false;
-    const fallbackTimer = window.setTimeout(() => {
-      if (!receivedInitial) loadSnapshotNow();
-    }, 250);
-    const unsubscribe = subscribeRadioEvents(
+    return subscribeRadioEvents(
       (next) => {
-        receivedInitial = true;
-        window.clearTimeout(fallbackTimer);
         setSnapshot(next);
         setDaemonOnline(true);
       },
-      (connected) => setDaemonOnline(connected)
+      (connected) => {
+        setDaemonOnline(connected);
+        // Listening now, so no change is missed: fetch the current state once.
+        if (connected) loadSnapshotNow();
+      }
     );
-    return () => {
-      window.clearTimeout(fallbackTimer);
-      unsubscribe();
-    };
   }, [loadSnapshotNow]);
 
   useEffect(() => {
@@ -659,7 +654,7 @@ export function App() {
         <div className="ll-stack-wrap">
           <div className="ll-paper-card ll-loading-card">
             <span className="ll-hint">
-              {daemonOnline ? "Starting Liner Notes…" : "Couldn’t reach Liner Notes. Retrying…"}
+              {daemonOnline ? "Starting Liner Notes…" : "Couldn’t reach Liner Notes."}
             </span>
             {!daemonOnline && (
               <button className="ll-seg-btn" onClick={loadSnapshotNow}>
@@ -737,10 +732,7 @@ export function App() {
     setSignInBusy(true);
     setSignInError(null);
     try {
-      const { authUrl, openedExternally } = await startChatGptOAuth();
-      if (!openedExternally && authUrl) {
-        window.open(authUrl, "_blank", "noopener,noreferrer");
-      }
+      await startChatGptOAuth();
     } catch {
       setSignInError("Couldn’t start ChatGPT sign-in. Try again.");
     } finally {

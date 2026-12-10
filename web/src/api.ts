@@ -1,227 +1,148 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type {
   AppSettings,
   BroadcastNote,
   ChatMessage,
   RadioSnapshot,
+  SpotifyTrack,
   VoiceId,
 } from "../../shared/types";
 
-const API_BASE =
-  typeof window !== "undefined" &&
-  (window.location.protocol === "tauri:" ||
-    window.location.hostname === "tauri.localhost" ||
-    window.location.protocol === "file:")
-    ? "http://127.0.0.1:47821"
-    : "";
-
-async function parseErrorMessage(res: Response): Promise<string> {
-  const text = await res.text().catch(() => "");
-  if (text) {
-    try {
-      const parsed = JSON.parse(text) as { error?: string };
-      if (parsed.error) return parsed.error;
-    } catch {
-      return text;
-    }
-  }
-  return `Request failed (${res.status})`;
-}
-
-async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, init);
-  if (!res.ok) {
-    throw new Error(await parseErrorMessage(res));
-  }
-  return (await res.json()) as T;
-}
-
 /**
- * Subscribes to the local SSE stream with automatic exponential-backoff reconnection
- * if WKWebView transitions EventSource into CLOSED during daemon startup/restart.
+ * Calls a backend command. A failing command rejects with a user-friendly string;
+ * rethrow it as an Error so callers can show `err.message`.
  */
+async function call<T>(command: string, args?: InvokeArgs): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (err) {
+    throw new Error(
+      typeof err === "string" ? err : err instanceof Error ? err.message : String(err)
+    );
+  }
+}
+
+/** Subscribes to engine snapshots pushed by the backend. */
 export function subscribeRadioEvents(
   onSnapshot: (snap: RadioSnapshot) => void,
   onConnectionChange?: (connected: boolean) => void
 ): () => void {
   let stopped = false;
-  let es: EventSource | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  let attempt = 0;
+  let unlisten: (() => void) | null = null;
 
-  const connect = () => {
-    if (stopped) return;
-    es = new EventSource(`${API_BASE}/api/events`);
-    es.onopen = () => {
-      attempt = 0;
-      onConnectionChange?.(true);
-    };
-    es.onmessage = (evt) => {
-      attempt = 0;
-      onConnectionChange?.(true);
-      try {
-        onSnapshot(JSON.parse(evt.data) as RadioSnapshot);
-      } catch {
-        // Ignore malformed frame
+  listen<RadioSnapshot>("radio://snapshot", (event) => onSnapshot(event.payload))
+    .then((fn) => {
+      if (stopped) {
+        fn();
+        return;
       }
-    };
-    es.onerror = () => {
-      onConnectionChange?.(false);
-      if (es && es.readyState === EventSource.CLOSED && !stopped) {
-        es.close();
-        es = null;
-        const delayMs = Math.min(4000, 500 * Math.pow(1.6, attempt));
-        attempt++;
-        retryTimer = setTimeout(connect, delayMs);
-      }
-    };
-  };
-
-  connect();
+      unlisten = fn;
+      onConnectionChange?.(true);
+    })
+    .catch(() => onConnectionChange?.(false));
 
   return () => {
     stopped = true;
-    if (retryTimer) clearTimeout(retryTimer);
-    es?.close();
+    unlisten?.();
   };
 }
 
 export async function fetchSnapshot(): Promise<RadioSnapshot> {
-  return await apiJson<RadioSnapshot>("/api/state");
+  return await call<RadioSnapshot>("get_snapshot");
 }
 
 export async function updateSettings(
   patch: Partial<AppSettings> & { openAiApiKey?: string | null; fishApiKey?: string | null }
 ): Promise<AppSettings> {
-  return await apiJson<AppSettings>("/api/settings", {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(patch),
-  });
+  return await call<AppSettings>("update_settings", { patch });
 }
 
 export async function selectBroadcast(id: string): Promise<BroadcastNote> {
-  return await apiJson<BroadcastNote>("/api/broadcast/select", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id }),
-  });
+  return await call<BroadcastNote>("select_broadcast", { id });
 }
 
 export async function returnToLiveTrack(): Promise<void> {
-  await apiJson("/api/broadcast/live", { method: "POST" });
+  await call("return_to_live");
 }
 
 export async function listenCurrentNote(id?: string): Promise<void> {
-  await apiJson("/api/broadcast/play", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id }),
-  });
+  await call("play_note", { id });
 }
 
 export async function stopListening(): Promise<void> {
-  await apiJson("/api/broadcast/stop", { method: "POST" });
+  await call("stop_listening");
 }
 
 export async function refreshCurrentTrack(): Promise<void> {
-  await apiJson("/api/broadcast/refresh", { method: "POST" });
+  await call("refresh_current_track");
 }
 
 export async function resynthBroadcast(voiceId: VoiceId, speed: number): Promise<void> {
-  await apiJson("/api/broadcast/resynth", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ voiceId, speed }),
-  });
+  await call("resynth_broadcast", { voiceId, speed });
 }
 
+/** The backend synthesizes the sample and plays it; resolves once playback has started. */
 export async function previewVoice(
   voiceId: VoiceId,
   speed: number
-): Promise<{ audioUrl: string; durationSec: number }> {
-  const data = await apiJson<{ ok: boolean; audioUrl: string; durationSec: number }>(
-    "/api/voice/preview",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ voiceId, speed }),
-    }
-  );
-  return {
-    audioUrl: `${API_BASE}${data.audioUrl}`,
-    durationSec: data.durationSec,
-  };
+): Promise<{ durationSec: number }> {
+  return await call<{ durationSec: number }>("preview_voice", { voiceId, speed });
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
-  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
-    try {
-      await invoke("open_external_url", { url });
-      return;
-    } catch {
-      // Fall through to daemon / browser fallback
-    }
-  }
   try {
-    const data = await apiJson<{ openedExternally?: boolean }>("/api/open-url", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url }),
-    });
-    if (data.openedExternally) return;
+    await call("open_external_url", { url });
   } catch {
-    // Fall through
+    // Nothing else can open it
   }
-  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 export async function setWindowAlwaysOnTop(pinned: boolean): Promise<void> {
-  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
-    try {
-      await invoke("set_always_on_top", { pinned });
-    } catch {
-      // Ignore outside Tauri runtime
-    }
+  try {
+    await call("set_always_on_top", { pinned });
+  } catch {
+    // Ignore: the window keeps its current level
   }
 }
 
 export async function askDj(question: string): Promise<ChatMessage> {
-  return await apiJson<ChatMessage>("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question }),
-  });
+  return await call<ChatMessage>("ask_dj", { question });
 }
 
-export async function startChatGptOAuth(): Promise<{
-  authUrl: string;
-  openedExternally?: boolean;
-}> {
-  return await apiJson<{ authUrl: string; openedExternally?: boolean }>(
-    "/oauth/chatgpt/start",
-    { method: "POST" }
-  );
+/** Opens the browser itself; the result arrives as a snapshot change. */
+export async function startChatGptOAuth(): Promise<{ authUrl: string }> {
+  return await call<{ authUrl: string }>("start_chatgpt_sign_in");
 }
 
 export async function signOutChatGpt(): Promise<void> {
-  await apiJson("/oauth/chatgpt/signout", { method: "POST" });
+  await call("sign_out_chatgpt");
 }
 
-export async function startSpotifyQueueOAuth(clientId: string): Promise<{
-  authUrl: string;
-  openedExternally?: boolean;
-}> {
-  return await apiJson<{ authUrl: string; openedExternally?: boolean }>(
-    "/oauth/spotify/start",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clientId }),
-    }
-  );
+/** Opens the browser itself; the result arrives as a snapshot change. */
+export async function startSpotifyQueueOAuth(clientId: string): Promise<{ authUrl: string }> {
+  return await call<{ authUrl: string }>("start_spotify_sign_in", { clientId });
 }
 
 export async function disconnectSpotifyQueue(): Promise<void> {
-  await apiJson("/oauth/spotify/disconnect", { method: "POST" });
+  await call("disconnect_spotify");
+}
+
+/** Speaks a short test line with the saved Fish Audio key. */
+export async function testFishVoice(): Promise<{ durationSec: number }> {
+  return await call<{ durationSec: number }>("test_fish_voice");
+}
+
+/** Reads the Spotify queue once with the connected account. */
+export async function testSpotifyQueue(): Promise<{ upcoming: SpotifyTrack[] }> {
+  return await call<{ upcoming: SpotifyTrack[] }>("test_spotify_queue");
+}
+
+/** Plays the bundled demo story (no accounts needed). */
+export async function playDemo(): Promise<{ durationSec: number }> {
+  return await call<{ durationSec: number }>("play_demo");
+}
+
+export async function getDemoNote(): Promise<BroadcastNote> {
+  return await call<BroadcastNote>("get_demo_note");
 }
