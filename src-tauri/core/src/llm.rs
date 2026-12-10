@@ -116,11 +116,11 @@ impl Default for OpenAiClient {
 }
 
 impl OpenAiClient {
-    /// Talks to api.openai.com. `SIDEBAND_MODEL` in the environment overrides
+    /// Talks to api.openai.com. `LINER_NOTES_MODEL` in the environment overrides
     /// model discovery, as in v19.
     pub fn new() -> Self {
         let mut client = Self::with_base_url(OPENAI_API_BASE);
-        client.model_override = std::env::var("SIDEBAND_MODEL")
+        client.model_override = std::env::var("LINER_NOTES_MODEL")
             .ok()
             .filter(|m| !m.is_empty());
         client

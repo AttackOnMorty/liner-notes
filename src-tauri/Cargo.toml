@@ -1,15 +1,14 @@
 [package]
-name = "sideband"
+name = "liner-notes"
 version = "0.1.0"
-description = "Late-night independent radio liner notes companion for Spotify.app"
-authors = ["Sideband"]
+description = "Verified liner notes for the song playing in Spotify, read aloud between the music"
 edition = "2021"
 
 [workspace]
 members = ["core"]
 
 [lib]
-name = "sideband_lib"
+name = "liner_notes_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

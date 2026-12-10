@@ -16,7 +16,7 @@ function lucideDirectImports(): Plugin {
       .toLowerCase();
 
   return {
-    name: "sideband-lucide-direct-imports",
+    name: "lucide-direct-imports",
     enforce: "pre",
     transform(code, id) {
       if (!id.endsWith(".tsx") && !id.endsWith(".ts")) return null;

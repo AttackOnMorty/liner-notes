@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Sideband reads your currently playing Spotify track and smoothly ducks Spotify volume during late-night radio liner notes.</string>
+  <string>Liner Notes reads the song playing in Spotify and lowers its volume while a story is read.</string>
 </dict>
 </plist>

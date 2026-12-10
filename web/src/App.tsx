@@ -448,7 +448,7 @@ export function App() {
   const onboardingCheckedRef = useRef(false);
   const [pinned, setPinned] = useState<boolean>(() => {
     try {
-      const saved = window.localStorage.getItem("sideband:alwaysOnTop");
+      const saved = window.localStorage.getItem("liner-notes:alwaysOnTop");
       return saved === null ? true : saved === "true";
     } catch {
       return true;
@@ -484,7 +484,7 @@ export function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem("sideband:alwaysOnTop", String(pinned));
+      window.localStorage.setItem("liner-notes:alwaysOnTop", String(pinned));
     } catch {
       // Ignore storage errors
     }

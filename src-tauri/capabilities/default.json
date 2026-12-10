@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capabilities for Sideband macOS companion",
+  "description": "Default capabilities for the Liner Notes window",
   "windows": ["main"],
   "permissions": [
     "core:default",

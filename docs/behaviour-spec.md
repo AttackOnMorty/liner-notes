@@ -223,7 +223,7 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 
 ### Model selection
 - **RES-01** Env `SIDEBAND_MODEL`, if set, is the model (`RP:65`).
-  Test: none yet: SIDEBAND_MODEL is read in core/src/llm.rs, but setting process env from parallel tests is racy
+  Test: none yet: LINER_NOTES_MODEL (renamed from SIDEBAND_MODEL) is read in core/src/llm.rs, but setting process env from parallel tests is racy
 - **RES-02** Model cache keyed by first 12 hex of sha256(bearer token), valid 30 min (`RP:67-74`).
   Test: `core/src/llm.rs::resolves_model_from_models_endpoint_and_caches_per_token`
 - **RES-03** `GET https://api.openai.com/v1/models`, bearer, 6000 ms timeout. `models[]` form: candidates = entries with slug and `visibility == "list"` (else all); pick first slug containing `sol` with `web_search_tool_type`, else first with `web_search_tool_type`, else first (`RP:76-106`).
@@ -632,7 +632,7 @@ Every open question above keeps v19's behaviour on purpose; nothing was "fixed" 
 12. Kept: the flat `script` fallback in grounded assembly.
 13. Kept: the two palette seeds.
 14. Kept: tier D exists in the type and is never spoken (`core/src/engine/tests.rs::tier_c_and_d_stories_are_never_spoken_automatically`).
-15. Kept: `OPENAI_API_KEY` and `FISH_API_KEY` fill in when no key is saved (`EnvKeyFallback`, `core/src/glue.rs::env_fallback_only_fills_missing_api_keys`); `SIDEBAND_MODEL` still overrides the model.
+15. Kept: `OPENAI_API_KEY` and `FISH_API_KEY` fill in when no key is saved (`EnvKeyFallback`, `core/src/glue.rs::env_fallback_only_fills_missing_api_keys`); `LINER_NOTES_MODEL` (was `SIDEBAND_MODEL`) still overrides the model.
 16. Kept: an unknown stored voice falls back to the default voice and speed.
 17. Kept: pre-duck needs only an audio file, not one in the current voice (`core/src/engine/tests.rs::the_music_is_pre_ducked_1_6s_before_a_prepared_next_song`).
 18. Kept: a ChatGPT refresh drops `raw_json`.

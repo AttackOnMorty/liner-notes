@@ -36,7 +36,7 @@ button, input, select {
 }
 
 /* Loading skeleton: a live thing, so it may keep moving */
-@keyframes sideband-shimmer {
+@keyframes liner-notes-shimmer {
   0% { opacity: 0.35; }
   50% { opacity: 0.72; }
   100% { opacity: 0.35; }
@@ -62,7 +62,7 @@ button, input, select {
   border-radius: 5px;
   background: currentColor;
   opacity: 0.16;
-  animation: sideband-shimmer 1.6s ease-in-out infinite;
+  animation: liner-notes-shimmer 1.6s ease-in-out infinite;
 }
 
 /* New prose soaks into the paper like wet ink */
