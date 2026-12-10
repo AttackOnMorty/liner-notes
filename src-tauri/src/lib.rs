@@ -203,6 +203,11 @@ pub fn run() {
             });
             app.manage(Core(core));
 
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
+            #[cfg(not(debug_assertions))]
+            tauri::async_runtime::spawn(install_update_for_next_launch(app.handle().clone()));
+
             if let Some(window) = app.get_webview_window("main") {
                 // Draw the UI at 80% so the window sits smaller on a 1080p display;
                 // the window size in tauri.conf.json is scaled to match.
@@ -231,6 +236,17 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+/// Downloads and installs a newer signed release, if there is one. The running
+/// app is untouched; the new version starts the next time the app is opened.
+#[cfg(not(debug_assertions))]
+async fn install_update_for_next_launch(app: tauri::AppHandle) {
+    use tauri_plugin_updater::UpdaterExt;
+    let Ok(updater) = app.updater() else { return };
+    if let Ok(Some(update)) = updater.check().await {
+        let _ = update.download_and_install(|_, _| {}, || {}).await;
+    }
 }
 
 /// A floating (always-on-top) window is not tied to a Space by default, so

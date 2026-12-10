@@ -41,6 +41,18 @@
     ],
     "resources": {
       "resources/demo/": "demo/"
+    },
+    "macOS": {
+      "entitlements": "Entitlements.plist",
+      "minimumSystemVersion": "13.0"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "TODO: paste the contents of the .key.pub made by `pnpm tauri signer generate` (see docs/RELEASING.md)",
+      "endpoints": [
+        "https://github.com/TODO-OWNER/liner-notes/releases/latest/download/latest.json"
+      ]
     }
   }
 }
