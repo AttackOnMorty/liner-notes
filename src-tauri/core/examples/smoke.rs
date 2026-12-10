@@ -6,53 +6,24 @@
 //! 2. Checks every migrated story's audio is found under the name the Rust TTS cache computes,
 //!    so old voiced stories stay voiced without paying Fish again.
 //! 3. Voices one short new line with Fish.
-//! 4. Researches a few songs with ChatGPT, but only if the copied access token is still valid:
-//!    it never refreshes, because a refresh rotates the token and would sign the real app out.
+//! 4. Researches three songs the Node version already researched, through the real ChatGPT
+//!    sign-in (refreshing the copied token if needed), voices each new story, and prints it
+//!    next to the Node story. A refresh rotates the token, so the old app may need to sign
+//!    in again afterwards.
 
 use std::{sync::Arc, time::Instant};
 
-use async_trait::async_trait;
 use liner_notes_core::{
-    keys::make_track_key,
-    llm::{AuthMode, OpenAiClient, OpenAiCredentials},
+    auth::ChatGptAuth,
+    glue::{AppTokenStore, ChatGptCredentials},
+    llm::{OpenAiClient, OpenAiCredentials},
     research::{PrepareMode, PrepareOptions, ResearchPipeline},
-    secrets::{MemorySecretStore, OAuthProvider, SecretStore},
+    secrets::{MemorySecretStore, SecretStore},
     store::{migrate_legacy, Store},
     tts::{cache_filename, spoken_text, FishTts, Tts},
-    types::{SpotifyTrack, VoiceId},
+    types::VoiceId,
 };
 use tokio_util::sync::CancellationToken;
-
-struct NoRefresh(Arc<MemorySecretStore>);
-
-#[async_trait]
-impl OpenAiCredentials for NoRefresh {
-    async fn bearer(&self) -> anyhow::Result<(String, AuthMode)> {
-        let rec = self
-            .0
-            .oauth_token(OAuthProvider::Chatgpt)?
-            .ok_or_else(|| anyhow::anyhow!("no ChatGPT token"))?;
-        let now = chrono::Utc::now().timestamp_millis();
-        match rec.expires_at {
-            Some(exp) if exp - now > 120_000 => Ok((rec.access_token, AuthMode::ChatgptOauth)),
-            _ => anyhow::bail!("ChatGPT access token expired; not refreshing"),
-        }
-    }
-}
-
-fn track(id: &str, artist: &str, name: &str, album: &str, dur: f64) -> SpotifyTrack {
-    SpotifyTrack {
-        id: id.into(),
-        name: name.into(),
-        artist: artist.into(),
-        album: album.into(),
-        artwork_url: None,
-        spotify_url: None,
-        duration_sec: dur,
-        year: None,
-        native_subtitle: None,
-    }
-}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -107,23 +78,23 @@ async fn main() -> anyhow::Result<()> {
         None => println!("fish: no key"),
     }
 
-    // 4. Research (skipped if the token would need a refresh)
-    let creds = Arc::new(NoRefresh(secrets.clone()));
+    // 4. Research, compared with the Node version's story for the same song
+    let tokens = Arc::new(AppTokenStore::new(store.clone(), secrets.clone()));
+    let creds = Arc::new(ChatGptCredentials(Arc::new(ChatGptAuth::new(tokens))));
     if let Err(err) = creds.bearer().await {
-        println!("research: skipped ({err})");
+        println!("research: not signed in ({err})");
         return Ok(());
     }
     let pipeline = ResearchPipeline::new(store.clone(), creds, Arc::new(OpenAiClient::new()));
-    for t in [
-        track("t1", "TOTO", "Africa", "Toto IV", 295.0),
-        track("t2", "周杰倫", "晴天", "葉惠美", 269.0),
-        track("t3", "Hall & Oates", "Sara Smile", "Daryl Hall & John Oates", 189.0),
-    ] {
+    for key in ["eagles::lyin' eyes", "chicago::if you leave me now", "jonathan lee::陰天"] {
+        let Some(node) = store.get_latest_broadcast_for_track(key)? else {
+            println!("research {key}: no Node story to compare with");
+            continue;
+        };
         let started = Instant::now();
-        let key = make_track_key(&t.artist, &t.name);
         let note = pipeline
             .prepare_broadcast_for_track(PrepareOptions {
-                track: t,
+                track: node.track.clone(),
                 previous_note: None,
                 recent_categories: vec![],
                 voice_id: VoiceId::FishAdrian,
@@ -133,13 +104,23 @@ async fn main() -> anyhow::Result<()> {
                 cancel: None,
             })
             .await?;
+        let research_sec = started.elapsed().as_secs_f64();
+        let started = Instant::now();
+        let voiced = tts
+            .synthesize(&note.script, VoiceId::FishAdrian, 1.0, &CancellationToken::new())
+            .await?;
         println!(
-            "research {key}: {:.1}s tier {:?}, {} facts, {} words\n  {}",
-            started.elapsed().as_secs_f64(),
+            "\n{key}\n  Node: tier {:?}, {} words, {} facts\n    {}\n  Rust: tier {:?}, {} words, {} facts, research {research_sec:.1}s, voice {}\n    {}\n    sources: {}",
+            node.tier,
+            node.script.split_whitespace().count(),
+            node.verified_facts.len(),
+            node.script,
             note.tier,
-            note.verified_facts.len(),
             note.script.split_whitespace().count(),
-            note.script
+            note.verified_facts.len(),
+            voiced.map_or("none".into(), |v| format!("{:.1}s audio in {:.1}s", v.duration_sec, started.elapsed().as_secs_f64())),
+            note.script,
+            note.verified_facts.iter().filter_map(|f| f.source_url.clone()).collect::<Vec<_>>().join(" "),
         );
     }
     Ok(())
