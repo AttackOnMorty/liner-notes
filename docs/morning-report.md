@@ -1,6 +1,6 @@
 # 早间报告：Liner Notes 改用 Rust 后端
 
-日期：2026-12-11。工作在 `rust-rewrite` 分支，共 30 个提交；`main` 仍是改动前的 v19。没有 push，没有建远程仓库，没有启动过 App，旧数据文件夹 `.sideband-data` 没有改动。
+日期：2026-12-11。工作在 `rust-rewrite` 分支，共 29 个提交；`main` 仍是改动前的 v19。没有 push，没有建远程仓库，没有启动过 App，旧数据文件夹 `.sideband-data` 没有改动。
 
 ## 一句话
 
