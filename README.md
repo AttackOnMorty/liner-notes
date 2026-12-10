@@ -1,53 +1,73 @@
-# Sideband
+# Liner Notes
 
-> A local-first, late-night independent radio liner-notes companion for `Spotify.app` on macOS.
+A small macOS window that tells you the story behind the song playing in Spotify, read aloud over the start of the track, like a late-night radio host.
 
-Sideband sits quietly beside your IDE while Spotify plays your own playlists. It never recommends or interrupts your queue—instead, it researches real, verified studio stories, sample origins, and scene context behind the music you listen to, then speaks calmly over smoothly ducked Spotify audio using Fish Audio cloud TTS.
+<!-- TODO: demo video -->
+> Demo video coming soon.
 
-## Core Architecture
+Each story is researched with web search, kept only when it rests on facts with a working source link, and voiced with Fish Audio. While it is read, Spotify's volume dips and then comes back. Sources are on the card, so you can check every claim.
 
-- **Companion Playback & Radio Ducking (`server/spotify-bridge.ts`)**: Reads `Spotify.app` via native macOS AppleScript (`Spotify.sdef`). Smoothly eases Spotify's internal `sound volume` down (`600ms` cubic ease-out to 60% of the current volume, never below 15), plays local DJ voice audio via `afplay`, and eases volume back up (`800ms` ease-in-out)—without touching macOS system volume.
-- **Anti-Hallucination Two-Stage Pipeline (`server/research-pipeline.ts`)**:
-  1. **Stage 0**: MusicBrainz metadata baseline.
-  2. **Stage 1 (Researcher)**: OpenAI Responses API (`stream: true, store: false`, `web_search` enabled) with bilingual search support for CJK/non-English tracks, outputting strict confidence-graded JSON Fact Sheets with source citations.
-  3. **Stage 2 (Offline Scriptwriter)**: Writes calm, dry late-night radio scripts (KEXP / BBC Radio 6 Music / NTS tone, zero exclamation marks) strictly bound to high-confidence verified facts, with Tier A/B/C/D graceful degradation and real-thread segue checks.
-- **Sign in with ChatGPT (`server/chatgpt-auth.ts`)**: OAuth 2.0 + PKCE with `127.0.0.1` loopback Dynamic Client Registration (`dynamic_agent_client`), plus optional `OPENAI_API_KEY` fallback.
-- **Voice (`server/tts-service.ts`)**: Fish Audio TTS API (`s3-pro`), voice `Adrian`. Requires a Fish Audio API key, added under Settings → Connections; there is no local fallback.
-- **Dual Live Themes**:
-  - **A · Glisse (`web/src/themes/GlisseView.tsx`)**: Built with [`glisse`](https://glisse.kelvinzhang.ca) Apple Liquid Glass optical surfaces over nocturnal album-art color blooms.
-  - **B · Looseleaf (`web/src/themes/LooseleafView.tsx`)**: Hand-drawn paper liner notes with Daylight Cream Paper and Late-Night Charcoal Paper modes.
-- **Local Single-File SQLite (`server/db.ts`)**: Uses Node's built-in `node:sqlite` for verified fact sheets, broadcasts, chat history, OAuth tokens, and preferences.
-- **Native macOS Desktop Shell (`src-tauri/`)**: Tauri v2 app with macOS Menu Bar tray icon (click to show/hide Sideband beside your editor).
+## How it behaves
 
-## Quick Start
+- **Songs coming up in your queue are researched ahead of time.** When one of them starts, its story is read over the opening seconds.
+- **A song that wasn't prepared stays silent.** Its story appears on the card when ready; press **Hear** to listen.
+- **Pressing play at the very start of a paused song that has a story** reads it.
+- **Nothing is read late in a song**, and songs without a solid, sourced story are never read aloud.
+- You can ask follow-up questions about the current song in the chat box.
 
-### 1. Run as Local Web Companion (Daemon + React UI)
+## Requirements
+
+- macOS 13 or later, with the Spotify desktop app.
+- **Spotify Premium.** Liner Notes reads your queue through your own free Spotify developer app, and Spotify only allows that for Premium accounts.
+- **A ChatGPT account.** You sign in inside the app; research runs through that account.
+- **A Fish Audio API key** ([fish.audio](https://fish.audio)). Fish charges by the amount of text spoken, and a story is about 300 characters; see [Fish Audio pricing](https://fish.audio/pricing).
+
+All three are needed: there is no offline voice and no other music service.
+
+## Install
+
+Download the latest `.dmg` from [Releases](../../releases), or with Homebrew:
+
+```bash
+brew install --cask <owner>/tap/liner-notes   # TODO: replace <owner> once the tap exists
+```
+
+## Setup
+
+The first time you open Liner Notes it plays a sample story, then walks you through three steps. Each one is checked on the spot.
+
+1. **Sign in with ChatGPT.** Your browser opens; come back to the app when it says you're signed in.
+2. **Paste your Fish Audio API key.** The app speaks a test line.
+3. **Connect Spotify.**
+   1. Open the [Spotify developer dashboard](https://developer.spotify.com/dashboard) and create an app.
+   2. Add this redirect URI (the app has a copy button): `http://127.0.0.1:47821/oauth/spotify/callback`
+   3. Tick **Web API**, save, and paste the app's Client ID into Liner Notes.
+   4. The app reads your queue as a test.
+
+macOS will ask once whether Liner Notes may control Spotify. Allow it: that is how it sees the current song and lowers the volume.
+
+## Privacy
+
+- **Sent to OpenAI:** the title, artist and album of songs being researched, and your chat questions.
+- **Sent to Fish Audio:** the text of each story, to turn it into speech.
+- **Sent to Spotify:** requests for your queue, with your own token.
+- **Kept on your Mac:** everything else, including your listening history, stories, audio and settings, in `~/Library/Application Support/Liner Notes`. Sign-in tokens and keys are stored in the macOS Keychain.
+
+There is no Liner Notes server and no analytics.
+
+## Build from source
+
+You need Rust (stable), Node.js 22 with pnpm (only to build the interface), and the Xcode command line tools.
 
 ```bash
 pnpm install
-pnpm run dev
-# Open http://127.0.0.1:47820
+pnpm run tauri:dev      # run with live reload
+pnpm run tauri:build    # -> src-tauri/target/release/bundle/macos/Liner Notes.app
+pnpm test               # Rust tests
 ```
 
-Or production single-port mode (`http://127.0.0.1:47821`):
+The app is a Tauri window: the interface is React (`web/`), and everything else (Spotify control, research, voice, storage) is Rust in `src-tauri/core`. `docs/behaviour-spec.md` lists every speaking and ducking rule with the test that covers it.
 
-```bash
-pnpm run build
-pnpm start
-```
+## License
 
-### 2. Run / Build the Native macOS Tauri App
-
-```bash
-# Development mode (opens native macOS window + Menu Bar tray)
-pnpm run tauri:dev
-
-# Production macOS .app bundle -> src-tauri/target/release/bundle/macos/Sideband.app
-pnpm run tauri:build
-```
-
-### 3. Run Automated Tests
-
-```bash
-pnpm test
-```
+[MIT](LICENSE). The KevinSans font in `web/src/styles/fonts` comes with its own license file.
