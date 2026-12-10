@@ -11,7 +11,7 @@ use std::{
 use liner_notes_core::{
     app::{AppConfig, AppCore, PlaybackStarted, QueueTest, SignInStarted},
     store::SettingsPatch,
-    types::{AppSettings, BroadcastNote, ChatMessage, RadioSnapshot, VoiceId},
+    types::{AppSettings, BroadcastNote, ChatMessage, RadioSnapshot},
 };
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
@@ -72,15 +72,6 @@ async fn stop_listening(core: State<'_, Core>) -> CmdResult<()> {
 #[tauri::command]
 async fn refresh_current_track(core: State<'_, Core>) -> CmdResult<()> {
     core.0.refresh_current_track().await
-}
-
-#[tauri::command]
-async fn preview_voice(
-    core: State<'_, Core>,
-    voice_id: VoiceId,
-    speed: f64,
-) -> CmdResult<PlaybackStarted> {
-    core.0.preview_voice(voice_id, speed).await
 }
 
 #[tauri::command]
@@ -160,7 +151,6 @@ pub fn run() {
             play_note,
             stop_listening,
             refresh_current_track,
-            preview_voice,
             ask_dj,
             start_chatgpt_sign_in,
             sign_out_chatgpt,

@@ -88,7 +88,6 @@ pub fn note_for(t: &SpotifyTrack, id: &str, tier: StoryTier, created_at: &str) -
             vec![fact(FactCategory::StudioCraft)]
         },
         voice_id: VoiceId::FishAdrian,
-        voice_speed: None,
         audio_url: None,
         audio_duration_sec: None,
         accent_palette: None,
@@ -263,7 +262,6 @@ impl AudioOut for FakeAudio {
 pub struct TtsCall {
     pub text: String,
     pub voice: VoiceId,
-    pub speed: f64,
     pub cancelled_at_start: bool,
 }
 
@@ -312,7 +310,7 @@ impl FakeTts {
     }
 
     fn file_for(&self, text: &str) -> String {
-        let digest = crate::tts::cache_filename(VoiceId::FishAdrian, 1.0, text);
+        let digest = crate::tts::cache_filename(VoiceId::FishAdrian, text);
         format!("fake-{digest}")
     }
 }
@@ -323,13 +321,11 @@ impl Tts for FakeTts {
         &self,
         text: &str,
         voice: VoiceId,
-        speed: f64,
         cancel: &CancellationToken,
     ) -> Result<Option<Synth>, TtsError> {
         self.calls.lock().unwrap().push(TtsCall {
             text: text.to_string(),
             voice,
-            speed,
             cancelled_at_start: cancel.is_cancelled(),
         });
         if cancel.is_cancelled() {
@@ -480,7 +476,6 @@ impl NotePreparer for FakeResearch {
         let mut note = note_for(&opts.track, &format!("enriched-{}-{n}", opts.track.id), tier, &created_at);
         note.source_mode = SourceMode::LiveResearch;
         note.voice_id = opts.voice_id;
-        note.voice_speed = opts.voice_speed;
         if tier != StoryTier::C {
             note.verified_facts = vec![fact(*self.category.lock().unwrap())];
         }
@@ -651,7 +646,6 @@ impl Harness {
         std::fs::create_dir_all(self.store.audio_dir()).unwrap();
         std::fs::write(self.store.audio_dir().join(&file), b"fake-mp3").unwrap();
         let mut note = note_for(t, id, tier, "2026-12-01T00:00:00.000Z");
-        note.voice_speed = Some(1.0);
         note.audio_url = Some(format!("/audio/{file}"));
         note.audio_duration_sec = Some(5.0);
         self.store.save_broadcast(&note).unwrap();

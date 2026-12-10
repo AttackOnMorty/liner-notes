@@ -17,7 +17,6 @@ Errors: a failing command rejects with a plain string message, already user-frie
 | `play_note` | `id?: string` | `null` | `POST /api/broadcast/play` (Hear) |
 | `stop_listening` | – | `null` | `POST /api/broadcast/stop` |
 | `refresh_current_track` | – | `null` | `POST /api/broadcast/refresh` |
-| `preview_voice` | `voiceId: VoiceId, speed: number` | `{ durationSec: number }` | `POST /api/voice/preview`. The backend synthesizes the sample and plays it itself, without ducking Spotify. The command resolves once playback has started. |
 | `ask_dj` | `question: string` | `ChatMessage` | `POST /api/chat` |
 | `start_chatgpt_sign_in` | – | `{ authUrl: string }` | `POST /oauth/chatgpt/start`. The backend opens the browser itself and starts the temporary loopback listener. The outcome arrives as a snapshot change (settings.chatGptSignedIn / lastError). |
 | `sign_out_chatgpt` | – | `null` | `POST /oauth/chatgpt/signout` |
@@ -29,7 +28,7 @@ Errors: a failing command rejects with a plain string message, already user-frie
 ## Onboarding validation (step 6 of the brief)
 | Command | Args | Returns | Purpose |
 |---|---|---|---|
-| `test_fish_voice` | – | `{ durationSec: number }` | Speak a short test line with the saved Fish key (like `preview_voice`) |
+| `test_fish_voice` | – | `{ durationSec: number }` | Speak a short test line with the saved Fish key; the backend plays it itself, without ducking Spotify, and resolves once playback has started |
 | `test_spotify_queue` | – | `{ upcoming: SpotifyTrack[] }` | Read the queue once with the connected Spotify account |
 | `play_demo` | – | `{ durationSec: number }` | Play the bundled demo story audio (no accounts needed) |
 | `get_demo_note` | – | `BroadcastNote` | The bundled demo story card |

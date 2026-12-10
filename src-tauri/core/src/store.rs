@@ -32,10 +32,8 @@ pub const CHAT_HISTORY_LIMIT: usize = 30;
 /// Accepted ranges. db.ts stored any number; these bounds are the Settings slider
 /// range for the music level while speaking and Fish Audio's prosody speed range.
 pub const DUCKING_RATIO_RANGE: (f64, f64) = (0.2, 1.0);
-pub const VOICE_SPEED_RANGE: (f64, f64) = (0.5, 2.0);
 
 const DEFAULT_VOICE_ID: VoiceId = VoiceId::FishAdrian;
-const DEFAULT_VOICE_SPEED: f64 = 1.0;
 const DEFAULT_DUCKING_ENABLED: bool = true;
 const DEFAULT_DUCKING_RATIO: f64 = 0.65;
 const DEFAULT_DUCK_DOWN_MS: u64 = 600;
@@ -115,7 +113,6 @@ pub struct FactSheetRecord {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
     pub voice_id: Option<VoiceId>,
-    pub voice_speed: Option<f64>,
     pub ducking_enabled: Option<bool>,
     pub ducking_ratio: Option<f64>,
     pub duck_down_ms: Option<u64>,
@@ -237,18 +234,10 @@ impl Store {
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_default();
 
-        // A stored voice that no longer exists falls back to the default voice and
-        // its speed; speed is only taken from storage alongside a valid voice.
+        // A stored voice that no longer exists falls back to the default voice.
         let stored_voice = parsed
             .get("voiceId")
             .and_then(|v| serde_json::from_value::<VoiceId>(v.clone()).ok());
-        let voice_speed = match stored_voice {
-            Some(_) => parsed
-                .get("voiceSpeed")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(DEFAULT_VOICE_SPEED),
-            None => DEFAULT_VOICE_SPEED,
-        };
         let ms = |key: &str, default: u64| {
             parsed
                 .get(key)
@@ -280,7 +269,6 @@ impl Store {
 
         Ok(AppSettings {
             voice_id: stored_voice.unwrap_or(DEFAULT_VOICE_ID),
-            voice_speed: clamp_voice_speed(voice_speed),
             ducking_enabled: parsed
                 .get("duckingEnabled")
                 .and_then(|v| v.as_bool())
@@ -329,7 +317,6 @@ impl Store {
         }
         let persistable = serde_json::json!({
             "voiceId": patch.voice_id.unwrap_or(current.voice_id),
-            "voiceSpeed": clamp_voice_speed(patch.voice_speed.unwrap_or(current.voice_speed)),
             "duckingEnabled": patch.ducking_enabled.unwrap_or(current.ducking_enabled),
             "duckingRatio": clamp_ducking_ratio(patch.ducking_ratio.unwrap_or(current.ducking_ratio)),
             "duckDownMs": patch.duck_down_ms.unwrap_or(current.duck_down_ms),
@@ -388,7 +375,6 @@ impl Store {
     // ---- broadcasts ----
 
     /// Upsert by id. On conflict only voice, audio and script change (as db.ts).
-    /// `voice_speed` is not persisted (db.ts had no column for it).
     pub fn save_broadcast(&self, note: &BroadcastNote) -> Result<()> {
         self.conn().execute(
             &format!(
@@ -524,14 +510,6 @@ impl Store {
     }
 }
 
-fn clamp_voice_speed(v: f64) -> f64 {
-    if v.is_finite() {
-        v.clamp(VOICE_SPEED_RANGE.0, VOICE_SPEED_RANGE.1)
-    } else {
-        DEFAULT_VOICE_SPEED
-    }
-}
-
 fn clamp_ducking_ratio(v: f64) -> f64 {
     if v.is_finite() {
         v.clamp(DUCKING_RATIO_RANGE.0, DUCKING_RATIO_RANGE.1)
@@ -597,7 +575,6 @@ fn row_to_broadcast(r: &Row) -> rusqlite::Result<BroadcastNote> {
         highlight_phrase: non_empty(r.get(6)?),
         verified_facts: parse_json_or(r.get::<_, Option<String>>(7)?, Vec::new()),
         voice_id: enum_col(r, 8)?,
-        voice_speed: None,
         audio_url: non_empty(r.get(9)?),
         audio_duration_sec: r.get::<_, Option<f64>>(10)?.filter(|d| *d != 0.0),
         accent_palette: r
@@ -894,7 +871,6 @@ mod tests {
             highlight_phrase: None,
             verified_facts: vec![],
             voice_id: VoiceId::FishAdrian,
-            voice_speed: None,
             audio_url: None,
             audio_duration_sec: None,
             accent_palette: Some(["#111111".into(), "#222222".into(), "#333333".into()]),
@@ -921,7 +897,6 @@ mod tests {
         let initial = db.get_settings(&secrets).unwrap();
         assert_eq!(initial.voice_id, VoiceId::FishAdrian);
         assert_eq!(initial.ducking_ratio, 0.65);
-        assert_eq!(initial.voice_speed, 1.0);
         assert!(initial.ducking_enabled);
         assert_eq!((initial.duck_down_ms, initial.duck_up_ms), (600, 800));
         assert_eq!(initial.openai_auth_mode, OpenAiAuthMode::None);
@@ -941,18 +916,16 @@ mod tests {
         );
 
         // A voice that no longer exists (e.g. a removed Kokoro voice) falls back to
-        // the default voice and its speed.
+        // the default voice.
         let mut stored: serde_json::Value =
             serde_json::from_str(&db.get_setting(APP_SETTINGS_KEY).unwrap().unwrap()).unwrap();
         stored["voiceId"] = "af_nicole".into();
-        stored["voiceSpeed"] = 0.93.into();
         db.set_setting(APP_SETTINGS_KEY, &stored.to_string())
             .unwrap();
         assert_eq!(
             db.get_settings(&secrets).unwrap().voice_id,
             VoiceId::FishAdrian
         );
-        assert_eq!(db.get_settings(&secrets).unwrap().voice_speed, 1.0);
 
         assert!(!db.get_settings(&secrets).unwrap().has_fish_api_key);
         let set_fish = |v: serde_json::Value| {
@@ -1022,10 +995,10 @@ mod tests {
         );
 
         // Absent fields keep their values.
-        let speed: SettingsPatch =
-            serde_json::from_value(serde_json::json!({ "voiceSpeed": 1.2 })).unwrap();
-        let s = db.update_settings(&speed, &secrets).unwrap();
-        assert_eq!(s.voice_speed, 1.2);
+        let down: SettingsPatch =
+            serde_json::from_value(serde_json::json!({ "duckDownMs": 400 })).unwrap();
+        let s = db.update_settings(&down, &secrets).unwrap();
+        assert_eq!(s.duck_down_ms, 400);
         assert_eq!(s.ducking_ratio, 1.0);
         assert!(s.has_open_ai_api_key);
 
@@ -1042,31 +1015,26 @@ mod tests {
     fn store_settings_are_clamped() {
         let (_dir, db, secrets) = open_temp();
         let patch = SettingsPatch {
-            voice_speed: Some(9.0),
             ducking_ratio: Some(1.7),
             ..Default::default()
         };
         let s = db.update_settings(&patch, &secrets).unwrap();
-        assert_eq!(s.voice_speed, VOICE_SPEED_RANGE.1);
         assert_eq!(s.ducking_ratio, DUCKING_RATIO_RANGE.1);
 
         let patch = SettingsPatch {
-            voice_speed: Some(0.1),
             ducking_ratio: Some(-0.5),
             ..Default::default()
         };
         let s = db.update_settings(&patch, &secrets).unwrap();
-        assert_eq!(s.voice_speed, VOICE_SPEED_RANGE.0);
         assert_eq!(s.ducking_ratio, DUCKING_RATIO_RANGE.0);
 
         // Values stored out of range or with the wrong type are clamped or defaulted on read.
         db.set_setting(
             APP_SETTINGS_KEY,
-            r#"{"voiceId":"fish_adrian","voiceSpeed":"fast","duckingRatio":5,"duckDownMs":-10,"duckUpMs":250.4,"duckingEnabled":"yes"}"#,
+            r#"{"voiceId":"fish_adrian","duckingRatio":5,"duckDownMs":-10,"duckUpMs":250.4,"duckingEnabled":"yes"}"#,
         )
         .unwrap();
         let s = db.get_settings(&secrets).unwrap();
-        assert_eq!(s.voice_speed, 1.0);
         assert_eq!(s.ducking_ratio, 1.0);
         assert_eq!(s.duck_down_ms, 0);
         assert_eq!(s.duck_up_ms, 250);
@@ -1150,7 +1118,6 @@ mod tests {
     fn store_reads_corrupt_broadcast_rows_with_fallbacks() {
         let (_dir, db, _) = open_temp();
         let mut saved = note("note-bad", "Burial", "Archangel", "2026-12-07T01:00:00.000Z");
-        saved.voice_speed = Some(1.3);
         saved.audio_duration_sec = Some(12.0);
         db.save_broadcast(&saved).unwrap();
         db.conn
@@ -1170,7 +1137,6 @@ mod tests {
         assert_eq!(read.track.duration_sec, 0.0);
         assert!(read.verified_facts.is_empty());
         assert_eq!(read.audio_duration_sec, None, "0 reads as no duration");
-        assert_eq!(read.voice_speed, None, "voiceSpeed is never loaded");
     }
 
     #[test]
@@ -1216,14 +1182,12 @@ mod tests {
         voiced.audio_duration_sec = Some(21.5);
         voiced.script = "Rewritten.".into();
         voiced.hook_dimension = "ignored".into();
-        voiced.voice_speed = Some(1.1);
         db.save_broadcast(&voiced).unwrap();
         let stored = db.get_broadcast_by_id("note-old").unwrap().unwrap();
         assert_eq!(stored.audio_url.as_deref(), Some("/audio/abc.mp3"));
         assert_eq!(stored.audio_duration_sec, Some(21.5));
         assert_eq!(stored.script, "Rewritten.");
         assert_eq!(stored.hook_dimension, older.hook_dimension);
-        assert_eq!(stored.voice_speed, None);
     }
 
     #[test]

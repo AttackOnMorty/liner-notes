@@ -46,8 +46,7 @@ async fn main() -> anyhow::Result<()> {
         let Some(url) = &note.audio_url else { continue };
         voiced += 1;
         let stored = url.trim_start_matches("/audio/");
-        let speed = note.voice_speed.unwrap_or(1.0);
-        let computed = cache_filename(note.voice_id, speed, &spoken_text(&note.script));
+        let computed = cache_filename(note.voice_id, &spoken_text(&note.script));
         if computed == stored && store.audio_dir().join(stored).exists() {
             found += 1;
         } else {
@@ -67,7 +66,6 @@ async fn main() -> anyhow::Result<()> {
         .synthesize(
             "This is the Rust build of Liner Notes, checking its voice.",
             VoiceId::FishAdrian,
-            1.0,
             &CancellationToken::new(),
         )
         .await?;
@@ -101,7 +99,6 @@ async fn main() -> anyhow::Result<()> {
                 track: node.track.clone(),
                 recent_categories: vec![],
                 voice_id: VoiceId::FishAdrian,
-                voice_speed: Some(1.0),
                 force_refresh: true,
                 mode: PrepareMode::Live,
                 cancel: None,
@@ -110,7 +107,7 @@ async fn main() -> anyhow::Result<()> {
         let research_sec = started.elapsed().as_secs_f64();
         let started = Instant::now();
         let voiced = tts
-            .synthesize(&note.script, VoiceId::FishAdrian, 1.0, &CancellationToken::new())
+            .synthesize(&note.script, VoiceId::FishAdrian, &CancellationToken::new())
             .await?;
         println!(
             "\n{key}\n  Node: tier {:?}, {} words, {} facts\n    {}\n  Rust: tier {:?}, {} words, {} facts, research {research_sec:.1}s, voice {}\n    {}\n    sources: {}",

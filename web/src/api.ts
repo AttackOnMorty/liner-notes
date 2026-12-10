@@ -6,7 +6,6 @@ import type {
   ChatMessage,
   RadioSnapshot,
   SpotifyTrack,
-  VoiceId,
 } from "../../shared/types";
 
 /**
@@ -68,14 +67,6 @@ export async function stopListening(): Promise<void> {
 
 export async function refreshCurrentTrack(): Promise<void> {
   await call("refresh_current_track");
-}
-
-/** The backend synthesizes the sample and plays it; resolves once playback has started. */
-export async function previewVoice(
-  voiceId: VoiceId,
-  speed: number
-): Promise<{ durationSec: number }> {
-  return await call<{ durationSec: number }>("preview_voice", { voiceId, speed });
 }
 
 export async function openExternalUrl(url: string): Promise<void> {

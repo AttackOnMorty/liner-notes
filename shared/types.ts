@@ -1,27 +1,6 @@
 export type StoryTier = "A" | "B" | "C" | "D";
 export type VoiceId = "fish_adrian";
 
-export interface VoicePreset {
-  id: VoiceId;
-  name: string;
-  accent: string;
-  vibe: string;
-  defaultSpeed: number;
-  /** Fish Audio voice model used for synthesis. */
-  fishReferenceId: string;
-}
-
-export const VOICE_PRESETS: VoicePreset[] = [
-  {
-    id: "fish_adrian",
-    name: "Adrian",
-    accent: "US · Male",
-    vibe: "Deep, unhurried",
-    defaultSpeed: 1,
-    fishReferenceId: "bf322df2096a46f18c579d0baa36f41d",
-  },
-];
-
 export interface SpotifyTrack {
   id: string;
   name: string;
@@ -68,7 +47,6 @@ export interface BroadcastNote {
   highlightPhrase?: string;
   verifiedFacts: VerifiedFact[];
   voiceId: VoiceId;
-  voiceSpeed?: number;
   audioUrl?: string;
   audioDurationSec?: number;
   accentPalette?: [string, string, string];
@@ -87,7 +65,6 @@ export interface ChatMessage {
 
 export interface AppSettings {
   voiceId: VoiceId;
-  voiceSpeed: number;
   duckingEnabled: boolean;
   duckingRatio: number;
   duckDownMs: number;

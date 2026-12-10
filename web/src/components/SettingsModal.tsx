@@ -1,18 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { Check, Copy, Square, Volume2, X } from "lucide-react";
+import { Check, Copy, X } from "lucide-react";
 import type { AppSettings } from "../../../shared/types";
-import { VOICE_PRESETS } from "../../../shared/types";
 import {
   disconnectSpotifyQueue,
   openExternalUrl,
-  previewVoice,
   signOutChatGpt,
   startChatGptOAuth,
   startSpotifyQueueOAuth,
   updateSettings,
 } from "../api";
 import { FISH_API_KEYS_URL, SPOTIFY_DASHBOARD_URL, SPOTIFY_REDIRECT_URI } from "../links";
-import { useTimedPlayback } from "../usePlayback";
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -33,7 +30,6 @@ export function SettingsModal({
   const [copiedRedirect, setCopiedRedirect] = useState(false);
   const [fishKey, setFishKey] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const preview = useTimedPlayback();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -44,21 +40,6 @@ export function SettingsModal({
   }, [onClose]);
 
   const duckPct = Math.round(settings.duckingRatio * 100);
-
-  const handlePreview = async () => {
-    const voiceId = settings.voiceId;
-    setStatusMsg(null);
-    try {
-      await preview.start(voiceId, () => previewVoice(voiceId, settings.voiceSpeed));
-    } catch {
-      setStatusMsg(
-        settings.hasFishApiKey
-          ? "Couldn’t play the preview right now."
-          : "Connect Fish Audio to hear the voice."
-      );
-      setTimeout(() => setStatusMsg(null), 2400);
-    }
-  };
 
   const handleChatGptLogin = async () => {
     setStatusMsg("Opening browser…");
@@ -104,9 +85,6 @@ export function SettingsModal({
     }
   };
 
-  const voice = VOICE_PRESETS.find((v) => v.id === settings.voiceId) ?? VOICE_PRESETS[0];
-  const previewing = preview.state?.key === voice.id;
-
   return (
     <div className="ll-side-view ll-settings-page" role="dialog" aria-label="Settings">
       <div className="ll-settings-head">
@@ -116,22 +94,9 @@ export function SettingsModal({
         </button>
       </div>
 
-      {/* Voice: what you come back to adjust */}
+      {/* Sound: the one thing you come back to adjust */}
       <div className="settings-section">
-        <div className="ll-section-label">Voice</div>
-        <div className="settings-row">
-          <div className="ll-settings-item">
-            <strong>{voice.name}</strong>
-            <span className="ll-hint">{voice.vibe}</span>
-          </div>
-          <button
-            className="ll-seg-btn with-icon"
-            onClick={() => (previewing ? preview.stop() : void handlePreview())}
-          >
-            {previewing ? <Square size={11} /> : <Volume2 size={13} />}
-            {previewing ? "Stop" : "Preview"}
-          </button>
-        </div>
+        <div className="ll-section-label">Sound</div>
         <div className="settings-row">
           <span className="ll-settings-item">
             Music while speaking

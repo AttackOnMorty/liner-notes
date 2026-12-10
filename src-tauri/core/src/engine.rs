@@ -433,13 +433,10 @@ impl RadioEngine {
         self.audio_path(audio_url)
     }
 
-    /// Audio exists in the current voice (and speed, when the note knows it).
+    /// Audio exists in the current voice.
     fn is_audio_ready_for_voice(&self, note: &BroadcastNote, settings: &AppSettings) -> bool {
         self.audio_path(note.audio_url.as_deref()).is_some()
             && note.voice_id == settings.voice_id
-            && note
-                .voice_speed
-                .is_none_or(|s| (s - settings.voice_speed).abs() <= 0.01)
     }
 
     // ---- snapshots -------------------------------------------------------
@@ -671,7 +668,6 @@ impl RadioEngine {
             .ensure_prepared_note(
                 &target,
                 settings.voice_id,
-                settings.voice_speed,
                 true,
                 Some(seq),
                 None,
@@ -1056,13 +1052,12 @@ impl RadioEngine {
                 }
                 let synth = self
                     .tts
-                    .synthesize(&ready.script, settings.voice_id, settings.voice_speed, &c.cancel)
+                    .synthesize(&ready.script, settings.voice_id, &c.cancel)
                     .await;
                 match synth {
                     Ok(Some(synth)) if !c.cancel.is_cancelled() => {
                         ready = BroadcastNote {
                             voice_id: settings.voice_id,
-                            voice_speed: Some(settings.voice_speed),
                             audio_url: Some(synth.audio_url),
                             audio_duration_sec: Some(synth.duration_sec),
                             ..ready
@@ -1161,7 +1156,6 @@ impl RadioEngine {
             .ensure_prepared_note(
                 &c.track,
                 settings.voice_id,
-                settings.voice_speed,
                 c.force_upgrade || (is_temporary && auth),
                 Some(c.seq),
                 Some(c.cancel.clone()),
@@ -1217,7 +1211,6 @@ impl RadioEngine {
         self: &Arc<Self>,
         track: &SpotifyTrack,
         voice_id: VoiceId,
-        voice_speed: f64,
         force_refresh: bool,
         expected_seq: Option<u64>,
         cancel: Option<CancellationToken>,
@@ -1254,7 +1247,6 @@ impl RadioEngine {
                 track: track.clone(),
                 recent_categories: st.recent_categories.clone(),
                 voice_id,
-                voice_speed: Some(voice_speed),
                 force_refresh: force_refresh || upgrade_minimal,
                 mode: PrepareMode::Live,
                 cancel: cancel.clone(),
@@ -1264,7 +1256,6 @@ impl RadioEngine {
                 base,
                 opts,
                 voice_id,
-                voice_speed,
                 expected_seq,
                 cancel.clone(),
             );
@@ -1313,7 +1304,6 @@ impl RadioEngine {
         base: Option<BroadcastNote>,
         opts: PrepareOptions,
         voice_id: VoiceId,
-        voice_speed: f64,
         expected_seq: Option<u64>,
         cancel: Option<CancellationToken>,
     ) -> PrepareResult {
@@ -1352,12 +1342,11 @@ impl RadioEngine {
                 }
                 let synth = self
                     .tts
-                    .synthesize(&note.script, voice_id, voice_speed, &cancel)
+                    .synthesize(&note.script, voice_id, &cancel)
                     .await?;
                 if let (Some(synth), false) = (synth, cancel.is_cancelled()) {
                     note = BroadcastNote {
                         voice_id,
-                        voice_speed: Some(voice_speed),
                         audio_url: Some(synth.audio_url),
                         audio_duration_sec: Some(synth.duration_sec),
                         ..note
@@ -1398,7 +1387,6 @@ impl RadioEngine {
                             .synthesize(
                                 &note.script,
                                 cfg.voice_id,
-                                cfg.voice_speed,
                                 &CancellationToken::new(),
                             )
                             .await?
@@ -1631,7 +1619,6 @@ impl RadioEngine {
                 track: next_track.clone(),
                 recent_categories: st.recent_categories.clone(),
                 voice_id: settings.voice_id,
-                voice_speed: Some(settings.voice_speed),
                 force_refresh: needs_upgrade,
                 mode: PrepareMode::Lookahead,
                 // Never aborted by skips (LOOK-12).
@@ -1695,14 +1682,12 @@ impl RadioEngine {
                     .synthesize(
                         &note.script,
                         settings.voice_id,
-                        settings.voice_speed,
                         &CancellationToken::new(),
                     )
                     .await?;
                 if let Some(synth) = synth {
                     note = BroadcastNote {
                         voice_id: settings.voice_id,
-                        voice_speed: Some(settings.voice_speed),
                         audio_url: Some(synth.audio_url),
                         audio_duration_sec: Some(synth.duration_sec),
                         ..note
@@ -1731,7 +1716,6 @@ fn placeholder_snapshot() -> RadioSnapshot {
         },
         settings: AppSettings {
             voice_id: VoiceId::FishAdrian,
-            voice_speed: 1.0,
             ducking_enabled: true,
             ducking_ratio: 0.65,
             duck_down_ms: 600,

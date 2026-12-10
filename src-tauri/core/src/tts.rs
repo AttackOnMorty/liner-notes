@@ -62,7 +62,6 @@ pub trait Tts: Send + Sync {
         &self,
         text: &str,
         voice: VoiceId,
-        speed: f64,
         cancel: &CancellationToken,
     ) -> Result<Option<Synth>, TtsError>;
 
@@ -74,15 +73,9 @@ pub trait Tts: Send + Sync {
 pub async fn synthesize_preview(
     tts: &dyn Tts,
     voice: VoiceId,
-    speed: f64,
 ) -> Result<Option<Synth>, TtsError> {
-    tts.synthesize(
-        VOICE_PREVIEW_SAMPLE,
-        voice,
-        speed,
-        &CancellationToken::new(),
-    )
-    .await
+    tts.synthesize(VOICE_PREVIEW_SAMPLE, voice, &CancellationToken::new())
+        .await
 }
 
 const SPEECH_SCRIPTS: &str =
@@ -147,10 +140,12 @@ pub fn spoken_text(text: &str) -> String {
         .to_string()
 }
 
-/// `<voice>-<first 16 hex of sha256("s3-pro|<referenceId>|<speed.toFixed(2)>|<spoken>")>.mp3`
-pub fn cache_filename(voice: VoiceId, speed: f64, spoken: &str) -> String {
-    let reference_id = voice.preset().fish_reference_id;
-    let digest = Sha256::digest(format!("{FISH_MODEL}|{reference_id}|{speed:.2}|{spoken}"));
+/// `<voice>-<first 16 hex of sha256("s3-pro|<referenceId>|1.00|<spoken>")>.mp3`. The
+/// `1.00` is the speed, always 1 since the speed setting was removed; it stays in
+/// the hash so files voiced by v19 are still found.
+pub fn cache_filename(voice: VoiceId, spoken: &str) -> String {
+    let reference_id = voice.fish_reference_id();
+    let digest = Sha256::digest(format!("{FISH_MODEL}|{reference_id}|1.00|{spoken}"));
     let hex = hex::encode(digest);
     format!("{}-{}.mp3", voice.as_str(), &hex[..16])
 }
@@ -188,16 +183,7 @@ struct FishRequest<'a> {
 
 #[derive(Serialize)]
 struct Prosody {
-    speed: serde_json::Number,
-}
-
-/// JSON number exactly as `JSON.stringify` writes it (`1`, not `1.0`).
-fn js_number(x: f64) -> serde_json::Number {
-    if x.fract() == 0.0 && x.abs() < 9_007_199_254_740_992.0 {
-        serde_json::Number::from(x as i64)
-    } else {
-        serde_json::Number::from_f64(x).unwrap_or_else(|| serde_json::Number::from(0))
-    }
+    speed: u8,
 }
 
 /// Speaks liner notes through the Fish Audio cloud TTS API.
@@ -241,16 +227,13 @@ impl FishTts {
         api_key: &str,
         spoken: &str,
         reference_id: &str,
-        speed: f64,
     ) -> Result<Vec<u8>, TtsError> {
         let body = serde_json::to_vec(&FishRequest {
             text: spoken,
             reference_id,
             format: "mp3",
             mp3_bitrate: FISH_MP3_KBPS,
-            prosody: Prosody {
-                speed: js_number(speed),
-            },
+            prosody: Prosody { speed: 1 },
         })
         .expect("request serializes");
         let res = self
@@ -280,13 +263,12 @@ impl Tts for FishTts {
         &self,
         text: &str,
         voice: VoiceId,
-        speed: f64,
         cancel: &CancellationToken,
     ) -> Result<Option<Synth>, TtsError> {
         if cancel.is_cancelled() {
             return Ok(None);
         }
-        let reference_id = voice.preset().fish_reference_id;
+        let reference_id = voice.fish_reference_id();
         let Some(api_key) = self.key() else {
             return Ok(None);
         };
@@ -295,7 +277,7 @@ impl Tts for FishTts {
             return Ok(None);
         }
 
-        let filename = cache_filename(voice, speed, &spoken);
+        let filename = cache_filename(voice, &spoken);
         let mp3_path = self.audio_dir.join(&filename);
         let build = |size: u64, gen_sec: f64, cached: bool| Synth {
             mp3_path: mp3_path.clone(),
@@ -316,7 +298,7 @@ impl Tts for FishTts {
             _ = cancel.cancelled() => return Err(TtsError::Cancelled),
             res = tokio::time::timeout(
                 FISH_TIMEOUT,
-                self.request_audio(&api_key, &spoken, reference_id, speed),
+                self.request_audio(&api_key, &spoken, reference_id),
             ) => res.map_err(|_| TtsError::Timeout)??,
         };
         if audio.is_empty() {
@@ -378,14 +360,10 @@ mod tests {
     #[test]
     fn cache_filename_matches_the_typescript_digest() {
         // Computed in Node: sha256("s3-pro|bf322df2096a46f18c579d0baa36f41d|1.00|Hello world.")
-        // = bf6af2ea7be8363c83d6aa32..., and with speed 1.05 -> 363f4b32e2d54ced...
+        // = bf6af2ea7be8363c83d6aa32...
         assert_eq!(
-            cache_filename(VoiceId::FishAdrian, 1.0, "Hello world."),
+            cache_filename(VoiceId::FishAdrian, "Hello world."),
             "fish_adrian-bf6af2ea7be8363c.mp3"
-        );
-        assert_eq!(
-            cache_filename(VoiceId::FishAdrian, 1.05, "Hello world."),
-            "fish_adrian-363f4b32e2d54ced.mp3"
         );
         assert_eq!(
             audio_url("fish_adrian-bf6af2ea7be8363c.mp3"),
@@ -409,12 +387,7 @@ mod tests {
         let tts = fish(dir.path(), &server.url("/v1/tts"), Some("fish-key"));
 
         let synth = tts
-            .synthesize(
-                "Hello — world.",
-                VoiceId::FishAdrian,
-                1.0,
-                &CancellationToken::new(),
-            )
+            .synthesize("Hello — world.", VoiceId::FishAdrian, &CancellationToken::new())
             .await
             .unwrap()
             .unwrap();
@@ -434,7 +407,7 @@ mod tests {
         );
         assert!(!String::from_utf8_lossy(&req.body).contains("latency"));
 
-        let expected = cache_filename(VoiceId::FishAdrian, 1.0, "Hello, world.");
+        let expected = cache_filename(VoiceId::FishAdrian, "Hello, world.");
         assert_eq!(synth.mp3_path, dir.path().join("audio").join(&expected));
         assert_eq!(synth.audio_url, format!("/audio/{expected}"));
         assert_eq!(synth.duration_sec, 1.0);
@@ -449,18 +422,6 @@ mod tests {
         assert!(status.online);
         assert_eq!(status.engine, TtsEngine::FishAudio);
         assert!(status.last_latency_sec.is_some());
-
-        // Fractional speeds serialize like JSON.stringify.
-        tts.synthesize(
-            "Other words.",
-            VoiceId::FishAdrian,
-            1.05,
-            &CancellationToken::new(),
-        )
-        .await
-        .unwrap();
-        assert!(String::from_utf8_lossy(&server.requests()[1].body)
-            .ends_with(r#""prosody":{"speed":1.05}}"#));
     }
 
     #[tokio::test]
@@ -477,12 +438,12 @@ mod tests {
         let cancel = CancellationToken::new();
 
         let first = tts
-            .synthesize("Same line.", VoiceId::FishAdrian, 1.0, &cancel)
+            .synthesize("Same line.", VoiceId::FishAdrian, &cancel)
             .await
             .unwrap()
             .unwrap();
         let second = tts
-            .synthesize("Same line.", VoiceId::FishAdrian, 1.0, &cancel)
+            .synthesize("Same line.", VoiceId::FishAdrian, &cancel)
             .await
             .unwrap()
             .unwrap();
@@ -500,7 +461,7 @@ mod tests {
         let tts = fish(dir.path(), "http://127.0.0.1:9/never", None);
         let cancel = CancellationToken::new();
         assert!(tts
-            .synthesize("Hi.", VoiceId::FishAdrian, 1.0, &cancel)
+            .synthesize("Hi.", VoiceId::FishAdrian, &cancel)
             .await
             .unwrap()
             .is_none());
@@ -515,7 +476,7 @@ mod tests {
 
         let tts = fish(dir.path(), "http://127.0.0.1:9/never", Some("k"));
         assert!(tts
-            .synthesize("ヨルシカ", VoiceId::FishAdrian, 1.0, &cancel)
+            .synthesize("ヨルシカ", VoiceId::FishAdrian, &cancel)
             .await
             .unwrap()
             .is_none());
@@ -527,7 +488,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let tts = fish(dir.path(), &server.url("/v1/tts"), Some("k"));
         let err = tts
-            .synthesize("Hi.", VoiceId::FishAdrian, 1.0, &CancellationToken::new())
+            .synthesize("Hi.", VoiceId::FishAdrian, &CancellationToken::new())
             .await
             .unwrap_err();
         match err {
@@ -559,7 +520,7 @@ mod tests {
         let pre = CancellationToken::new();
         pre.cancel();
         assert!(tts
-            .synthesize("Hi.", VoiceId::FishAdrian, 1.0, &pre)
+            .synthesize("Hi.", VoiceId::FishAdrian, &pre)
             .await
             .unwrap()
             .is_none());
@@ -572,7 +533,7 @@ mod tests {
         });
         let started = Instant::now();
         let err = tts
-            .synthesize("Hi.", VoiceId::FishAdrian, 1.0, &cancel)
+            .synthesize("Hi.", VoiceId::FishAdrian, &cancel)
             .await
             .unwrap_err();
         assert!(matches!(err, TtsError::Cancelled), "{err:?}");
@@ -588,7 +549,7 @@ mod tests {
         let server = MockServer::start(|_| Reply::bytes(200, "audio/mpeg", vec![1u8; 100])).await;
         let dir = tempfile::tempdir().unwrap();
         let tts = fish(dir.path(), &server.url("/v1/tts"), Some("k"));
-        synthesize_preview(&tts, VoiceId::FishAdrian, 1.0)
+        synthesize_preview(&tts, VoiceId::FishAdrian)
             .await
             .unwrap()
             .unwrap();

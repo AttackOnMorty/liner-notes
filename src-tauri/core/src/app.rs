@@ -25,7 +25,7 @@ use crate::queue::QueueSource;
 use crate::secrets::SecretStore;
 use crate::store::{SettingsPatch, Store};
 use crate::tts::{estimate_duration_sec, synthesize_preview, Tts, VOICE_PREVIEW_NEEDS_KEY};
-use crate::types::{AppSettings, BroadcastNote, ChatMessage, RadioSnapshot, SpotifyTrack, VoiceId};
+use crate::types::{AppSettings, BroadcastNote, ChatMessage, RadioSnapshot, SpotifyTrack};
 
 /// The bundled demo story, relative to the resources folder.
 pub const DEMO_NOTE_FILE: &str = "demo/demo-note.json";
@@ -278,22 +278,6 @@ impl AppCore {
         Ok(())
     }
 
-    /// Voices the preview line and plays it without ducking; resolves once it plays.
-    pub async fn preview_voice(
-        &self,
-        voice_id: VoiceId,
-        speed: f64,
-    ) -> Result<PlaybackStarted, String> {
-        let synth = synthesize_preview(&*self.tts, voice_id, speed)
-            .await
-            .map_err(|e| friendly(e.into()))?
-            .ok_or_else(|| VOICE_PREVIEW_NEEDS_KEY.to_string())?;
-        self.play_unducked(&synth.mp3_path);
-        Ok(PlaybackStarted {
-            duration_sec: synth.duration_sec,
-        })
-    }
-
     pub async fn ask_dj(&self, question: String) -> Result<ChatMessage, String> {
         let current = self
             .engine
@@ -344,11 +328,18 @@ impl AppCore {
         Ok(())
     }
 
-    /// Onboarding: speak the preview line with the saved Fish key and voice.
+    /// Onboarding: speak the test line with the saved Fish key, without ducking;
+    /// resolves once it plays.
     pub async fn test_fish_voice(&self) -> Result<PlaybackStarted, String> {
         let settings = self.settings()?;
-        self.preview_voice(settings.voice_id, settings.voice_speed)
+        let synth = synthesize_preview(&*self.tts, settings.voice_id)
             .await
+            .map_err(|e| friendly(e.into()))?
+            .ok_or_else(|| VOICE_PREVIEW_NEEDS_KEY.to_string())?;
+        self.play_unducked(&synth.mp3_path);
+        Ok(PlaybackStarted {
+            duration_sec: synth.duration_sec,
+        })
     }
 
     /// Onboarding: read the queue once with the connected Spotify account.

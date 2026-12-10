@@ -32,7 +32,6 @@
     }
   ],
   "voiceId": "fish_adrian",
-  "voiceSpeed": 1.0,
   "audioUrl": "demo/demo-note.mp3",
   "audioDurationSec": 18.1,
   "accentPalette": [

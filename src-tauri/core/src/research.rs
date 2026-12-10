@@ -99,7 +99,6 @@ pub struct PrepareOptions {
     pub track: SpotifyTrack,
     pub recent_categories: Vec<FactCategory>,
     pub voice_id: VoiceId,
-    pub voice_speed: Option<f64>,
     pub force_refresh: bool,
     /// Carried for the caller's bookkeeping; the pipeline behaves the same in both modes.
     pub mode: PrepareMode,
@@ -315,7 +314,6 @@ pub fn build_minimal_id_note(
         highlight_phrase: None,
         verified_facts: Vec::new(),
         voice_id,
-        voice_speed: None,
         audio_url: None,
         audio_duration_sec: None,
         accent_palette: Some(pick_accent_palette(&format!(
@@ -650,7 +648,6 @@ impl ResearchPipeline {
                         script: capped.script,
                         verified_facts: usable_cached,
                         voice_id: opts.voice_id,
-                        voice_speed: opts.voice_speed,
                         audio_url: None,
                         audio_duration_sec: None,
                         accent_palette: Some(pick_accent_palette(&track_key)),
@@ -748,7 +745,6 @@ impl ResearchPipeline {
             script: capped.script,
             verified_facts: usable_facts,
             voice_id: opts.voice_id,
-            voice_speed: opts.voice_speed,
             audio_url: None,
             audio_duration_sec: None,
             accent_palette: Some(pick_accent_palette(&track_key)),

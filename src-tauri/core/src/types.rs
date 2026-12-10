@@ -17,27 +17,6 @@ pub enum VoiceId {
     FishAdrian,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VoicePreset {
-    pub id: VoiceId,
-    pub name: &'static str,
-    pub accent: &'static str,
-    pub vibe: &'static str,
-    pub default_speed: f64,
-    /// Fish Audio voice model used for synthesis.
-    pub fish_reference_id: &'static str,
-}
-
-pub const VOICE_PRESETS: &[VoicePreset] = &[VoicePreset {
-    id: VoiceId::FishAdrian,
-    name: "Adrian",
-    accent: "US · Male",
-    vibe: "Deep, unhurried",
-    default_speed: 1.0,
-    fish_reference_id: "bf322df2096a46f18c579d0baa36f41d",
-}];
-
 impl VoiceId {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -45,11 +24,11 @@ impl VoiceId {
         }
     }
 
-    pub fn preset(self) -> &'static VoicePreset {
-        VOICE_PRESETS
-            .iter()
-            .find(|p| p.id == self)
-            .expect("every VoiceId has a preset")
+    /// Fish Audio voice model used for synthesis.
+    pub fn fish_reference_id(self) -> &'static str {
+        match self {
+            VoiceId::FishAdrian => "bf322df2096a46f18c579d0baa36f41d",
+        }
     }
 }
 
@@ -153,8 +132,6 @@ pub struct BroadcastNote {
     pub verified_facts: Vec<VerifiedFact>,
     pub voice_id: VoiceId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub voice_speed: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_duration_sec: Option<f64>,
@@ -203,7 +180,6 @@ pub enum OpenAiAuthMode {
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub voice_id: VoiceId,
-    pub voice_speed: f64,
     pub ducking_enabled: bool,
     pub ducking_ratio: f64,
     pub duck_down_ms: u64,
@@ -338,7 +314,6 @@ mod tests {
     fn serializes_with_the_ui_field_names() {
         let settings = AppSettings {
             voice_id: VoiceId::FishAdrian,
-            voice_speed: 1.0,
             ducking_enabled: true,
             ducking_ratio: 0.6,
             duck_down_ms: 600,

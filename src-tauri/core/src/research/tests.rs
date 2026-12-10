@@ -510,7 +510,6 @@ fn options(track: SpotifyTrack) -> PrepareOptions {
         track,
         recent_categories: Vec::new(),
         voice_id: VoiceId::FishAdrian,
-        voice_speed: Some(1.0),
         force_refresh: false,
         mode: PrepareMode::Live,
         cancel: None,
@@ -624,7 +623,6 @@ async fn live_path_keeps_only_facts_whose_url_web_search_returned() {
         Some(2008),
         "Spotify's year is never overwritten"
     );
-    assert_eq!(note.voice_speed, Some(1.0));
     assert_eq!(
         note.accent_palette,
         Some(pick_accent_palette(&note.track_key))

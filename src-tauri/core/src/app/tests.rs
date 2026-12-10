@@ -92,11 +92,11 @@ async fn settings_changes_emit_and_a_new_api_key_counts_as_sign_in() {
     );
     let emits = a.core.engine().emit_count();
     let patch = SettingsPatch {
-        voice_speed: Some(1.1),
+        ducking_ratio: Some(0.5),
         ..Default::default()
     };
     let s = a.core.update_settings(patch).await.unwrap();
-    assert_eq!(s.voice_speed, 1.1);
+    assert_eq!(s.ducking_ratio, 0.5);
     assert_eq!(a.core.engine().emit_count(), emits + 1);
     advance(10).await;
     assert_eq!(a.h.queue.calls(), 0);
@@ -129,12 +129,11 @@ async fn shutdown_gives_the_volume_back_and_stops_everything() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn voice_preview_plays_without_ducking_or_says_the_key_is_missing() {
+async fn fish_test_line_plays_without_ducking_or_says_the_key_is_missing() {
     let a = app();
     a.h.player.set(playing(&track("p", "Pre", "View"), 30.0));
-    let started = a.core.preview_voice(VoiceId::FishAdrian, 1.2).await.unwrap();
+    let started = a.core.test_fish_voice().await.unwrap();
     assert_eq!(started.duration_sec, 4.2);
-    assert_eq!(a.h.tts.calls()[0].speed, 1.2);
     assert_eq!(a.h.audio.play_count(), 1);
     assert!(a.h.player.volume_sets().is_empty(), "no ducking");
     assert_eq!(a.core.engine().broadcaster().get_ducking_status().phase, DuckingPhase::Idle);
@@ -146,7 +145,7 @@ async fn voice_preview_plays_without_ducking_or_says_the_key_is_missing() {
 
     a.h.tts.set_mode(TtsMode::NoKey);
     assert_eq!(
-        a.core.preview_voice(VoiceId::FishAdrian, 1.0).await.unwrap_err(),
+        a.core.test_fish_voice().await.unwrap_err(),
         VOICE_PREVIEW_NEEDS_KEY
     );
     assert_eq!(
