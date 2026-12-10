@@ -279,7 +279,9 @@ impl AppCore {
         Ok(())
     }
 
+    /// Stop: the story voice, and any preview, test line or demo clip.
     pub async fn stop_listening(&self) -> Result<(), String> {
+        self.stop_unducked_clip();
         self.engine.stop_broadcast().await;
         Ok(())
     }
