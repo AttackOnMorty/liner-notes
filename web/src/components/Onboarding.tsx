@@ -531,8 +531,8 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "spotifyAccess" && (
           <>
             <div className="ll-onboarding-lede">
-              Liner Notes needs to see which song is playing in Spotify, and lower its volume
-              while a story is read. macOS asks you once.
+              Liner Notes needs to see what’s playing in Spotify and turn it down while it reads.
+              macOS will ask you once.
             </div>
             <div className="ll-guide-box">
               {access === "notRunning" ? (
@@ -573,8 +573,8 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "spotify" && (
           <>
             <div className="ll-onboarding-lede">
-              Needs Spotify Premium. Spotify asks you to make a small developer app first (about 3
-              min) — then each story is ready as the song starts.
+              You’ll need Spotify Premium and a small developer app (about 3 min), so each story is
+              ready before its song starts.
             </div>
             {!spotifyDone ? (
               <div className="ll-guide-box">
@@ -663,11 +663,11 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "done" && (
           <>
             <div className="ll-onboarding-lede">
-              Stories play at the start of songs you’ve queued in Spotify, while the music dips.
+              When a song you’ve queued starts, the music dips and Liner Notes reads its story.
             </div>
             <div className="ll-onboarding-lede">
-              A song that starts out of the blue still gets its story on the card. Press{" "}
-              <strong>Hear</strong> to listen.
+              Songs you didn’t queue still get a story on the card — press <strong>Hear</strong> to
+              listen.
             </div>
           </>
         )}

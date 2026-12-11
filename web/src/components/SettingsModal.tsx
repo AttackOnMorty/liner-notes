@@ -134,13 +134,13 @@ export function SettingsModal({
         <div className="ll-section-label">Sound</div>
         <div className="settings-row">
           <span className="ll-settings-item">
-            Music while speaking
+            Music volume during stories
             <span className="ll-settings-value">{duckPct >= 100 ? "Full" : `${duckPct}%`}</span>
           </span>
           <input
             type="range"
             className="ll-range"
-            aria-label="Music volume while speaking"
+            aria-label="Music volume during stories"
             min={0.2}
             max={1.0}
             step={0.05}
@@ -222,7 +222,7 @@ export function SettingsModal({
           <div className="ll-settings-item">
             <strong>Spotify</strong>
             <span className="ll-hint">
-              {settings.spotifyQueueConnected ? "✓ Connected" : "Readies each story ahead"}
+              {settings.spotifyQueueConnected ? "✓ Connected" : "Has each story ready before the song"}
             </span>
           </div>
           {settings.spotifyQueueConnected ? (
