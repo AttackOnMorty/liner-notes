@@ -120,11 +120,16 @@ function Done({ children }: { children: React.ReactNode }) {
 
 const SPOTIFY_ACCESS_KEY = "liner-notes:spotifyAccessAllowed";
 
+/** Whether Spotify access was granted when last seen. */
+export function spotifyAccessRemembered(): boolean {
+  return window.localStorage.getItem(SPOTIFY_ACCESS_KEY) === "true";
+}
+
 /** macOS only answers while Spotify runs, so remember a grant and trust it while Spotify is closed. */
 function rememberAccess(access: SpotifyAccess): SpotifyAccess {
   if (access === "allowed") window.localStorage.setItem(SPOTIFY_ACCESS_KEY, "true");
   else if (access !== "notRunning") window.localStorage.removeItem(SPOTIFY_ACCESS_KEY);
-  else if (window.localStorage.getItem(SPOTIFY_ACCESS_KEY) === "true") return "allowed";
+  else if (spotifyAccessRemembered()) return "allowed";
   return access;
 }
 
