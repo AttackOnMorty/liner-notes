@@ -108,10 +108,10 @@ function ExternalLink({ url, children }: { url: string; children: React.ReactNod
   );
 }
 
-/** A finished step, in green with a check, the way the library marks a success. */
+/** A finished step: small green status text with a check, as the library's settings blocks do. */
 function Done({ children }: { children: React.ReactNode }) {
   return (
-    <p role="status" className="flex items-center gap-2 font-bold text-green">
+    <p role="status" className="flex items-center gap-2 text-sm font-bold text-green">
       <Icon name="circle-check" />
       {children}
     </p>
@@ -167,7 +167,7 @@ function DemoCard({
       </div>
 
       <div>
-        <Button variant="secondary" size="sm" onClick={onHear} aria-label={playing ? "Stop the sample" : "Hear a sample"}>
+        <Button variant="outline" size="sm" onClick={onHear} aria-label={playing ? "Stop the sample" : "Hear a sample"}>
           <Icon name={playing ? "square" : "audio-lines"} />
           {playing ? "Stop" : "Hear a sample"}
           {timeSec ? <span className="ll-num font-normal">{formatClock(timeSec)}</span> : null}
@@ -483,16 +483,19 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
               </li>
               <li>
                 {settings.hasFishApiKey && !editingFishKey ? (
-                  <div className="flex items-center justify-between gap-3">
-                    <Done>Key saved</Done>
-                    <Button variant="outline" size="sm" onClick={() => setEditingFishKey(true)}>
-                      Change
-                    </Button>
+                  <div className="space-y-2">
+                    <span>Paste the key here:</span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button variant="outline" size="sm" onClick={() => setEditingFishKey(true)}>
+                        Change
+                      </Button>
+                      <Done>Key saved</Done>
+                    </div>
                   </div>
                 ) : (
-                  <Field>
-                    <FieldLabel htmlFor="fish-key" className="font-normal">
-                      Paste it here:
+                  <Field className="gap-2">
+                    <FieldLabel htmlFor="fish-key" className="text-[length:inherit] leading-[inherit] font-normal">
+                      Paste the key here:
                     </FieldLabel>
                     <div className="flex gap-2">
                       <Input
@@ -545,7 +548,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
               ask you once.
             </p>
             {access === "notRunning" ? (
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-col items-start gap-2">
                 <span>Open Spotify first.</span>
                 <Button variant="outline" size="sm" onClick={() => void openSpotify()}>
                   Open Spotify
@@ -614,8 +617,8 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                   </InputGroup>
                 </li>
                 <li>
-                  <Field>
-                    <FieldLabel htmlFor="spotify-client-id" className="font-normal">
+                  <Field className="gap-2">
+                    <FieldLabel htmlFor="spotify-client-id" className="text-[length:inherit] leading-[inherit] font-normal">
                       Copy your Client ID from the app’s Settings and paste it here:
                     </FieldLabel>
                     <div className="flex gap-2">
@@ -645,7 +648,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
             ) : (
               <div className="grid gap-3">
                 <Done>Connected</Done>
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-col items-start gap-2">
                   {queueTest?.busy ? (
                     <span className="text-sm text-muted-foreground">Reading your queue…</span>
                   ) : waitingForPlay ? (
@@ -658,9 +661,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                         ? `Up next: ${cleanDisplayMeta(queueTest.upcoming[0].name)} · ${queueTest.upcoming[0].artist}`
                         : "Works. Your queue is empty right now."}
                     </span>
-                  ) : (
-                    <span />
-                  )}
+                  ) : null}
                   {queueTest && !queueTest.busy && !waitingForPlay && (
                     <Button variant="outline" size="sm" onClick={() => void handleTestQueue()}>
                       Test again

@@ -44,6 +44,15 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
+/** A connected service: the same green check the setup steps use. */
+function connected(text: string) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <Icon name="circle-check" className="shrink-0 text-green" />
+      <span className="truncate">{text}</span>
+    </span>
+  );
+}
 
 export function SettingsModal({
   settings,
@@ -206,7 +215,7 @@ export function SettingsModal({
                   <FieldTitle>ChatGPT</FieldTitle>
                   <FieldDescription>
                     {settings.chatGptSignedIn
-                      ? `✓ ${settings.chatGptEmail ?? "Signed in"}`
+                      ? connected(settings.chatGptEmail ?? "Signed in")
                       : "Finds each song’s story"}
                   </FieldDescription>
                   {statusFor("chatgpt")}
@@ -226,7 +235,7 @@ export function SettingsModal({
                 <FieldContent>
                   <FieldTitle>Fish Audio</FieldTitle>
                   <FieldDescription>
-                    {settings.hasFishApiKey ? "✓ Connected" : "The voice that reads each story"}
+                    {settings.hasFishApiKey ? connected("Connected") : "The voice that reads each story"}
                   </FieldDescription>
                   {settings.hasFishApiKey && statusFor("fish")}
                 </FieldContent>
@@ -267,7 +276,7 @@ export function SettingsModal({
                 <FieldContent>
                   <FieldTitle>Spotify</FieldTitle>
                   <FieldDescription>
-                    {settings.spotifyQueueConnected ? "✓ Connected" : "Has each story ready before the song"}
+                    {settings.spotifyQueueConnected ? connected("Connected") : "Has each story ready before the song"}
                   </FieldDescription>
                   {!spotifyExpanded && statusFor("spotify")}
                 </FieldContent>
