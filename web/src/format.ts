@@ -77,3 +77,12 @@ export function cleanDisplayMeta(raw: string): string {
       .trim() || raw.trim()
   );
 }
+
+/** "Artist · Album (Year)", as far as each is known. */
+export function trackSubtitle(track: { artist: string; album?: string | null; year?: number | null }): string {
+  return (
+    track.artist +
+    (track.album ? ` · ${cleanDisplayMeta(track.album)}` : "") +
+    (track.year ? ` (${track.year})` : "")
+  );
+}

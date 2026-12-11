@@ -42,7 +42,8 @@ import {
   stopListening,
   subscribeRadioEvents,
 } from "./api";
-import { cleanDisplayMeta, formatClock, formatShortSourceLabel } from "./format";
+import { cleanDisplayMeta, formatClock, formatShortSourceLabel, trackSubtitle } from "./format";
+import { ClippedText } from "./components/ClippedText";
 import { Onboarding, spotifyAccessRemembered, type OnboardingStep } from "./components/Onboarding";
 
 const loadSettingsModal = () =>
@@ -924,8 +925,8 @@ export function App() {
               Back to note
             </Button>
           </div>
-          <CardDescription className="truncate">
-            {cleanDisplayMeta(displayTrack.name)} · {displayTrack.artist}
+          <CardDescription className="min-w-0">
+            <ClippedText text={`${cleanDisplayMeta(displayTrack.name)} · ${displayTrack.artist}`} className="truncate" />
           </CardDescription>
         </CardHeader>
         <ScrollArea className="min-h-0 flex-1">
@@ -996,7 +997,7 @@ export function App() {
       <Card key="front" className="min-h-0 flex-1">
         {/* Cover first, then title, as on the welcome sample and in music players. */}
         <CardHeader>
-          <div className="flex items-center gap-4">
+          <div className="flex min-w-0 items-center gap-4">
             <div className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-sm bg-paper-shade text-muted-foreground">
               {showCoverImage ? (
                 <img
@@ -1009,12 +1010,14 @@ export function App() {
                 <span className="ll-num text-sm">{displayTrack.year ?? "♪"}</span>
               )}
             </div>
-            <div className="grid min-w-0 gap-2">
-              <CardTitle className="text-balance">{cleanDisplayMeta(displayTrack.name)}</CardTitle>
+            {/* At most two lines of title and one of artist and album, so a long name
+                never pushes the story down; hovering shows what was cut. */}
+            <div className="flex min-w-0 flex-col gap-2">
+              <CardTitle>
+                <ClippedText text={cleanDisplayMeta(displayTrack.name)} className="line-clamp-2 leading-tight text-balance" />
+              </CardTitle>
               <CardDescription>
-                {displayTrack.artist}
-                {displayTrack.album ? ` · ${cleanDisplayMeta(displayTrack.album)}` : ""}
-                {displayTrack.year ? ` (${displayTrack.year})` : ""}
+                <ClippedText text={trackSubtitle(displayTrack)} className="truncate" />
               </CardDescription>
             </div>
           </div>

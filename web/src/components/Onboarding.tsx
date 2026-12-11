@@ -31,7 +31,8 @@ import {
   testSpotifyQueue,
   updateSettings,
 } from "../api";
-import { cleanDisplayMeta, formatClock, formatShortSourceLabel } from "../format";
+import { cleanDisplayMeta, formatClock, formatShortSourceLabel, trackSubtitle } from "../format";
+import { ClippedText } from "./ClippedText";
 import { FISH_API_KEYS_URL, SPOTIFY_DASHBOARD_URL, SPOTIFY_REDIRECT_URI } from "../links";
 import { useTimedPlayback } from "../usePlayback";
 
@@ -173,12 +174,8 @@ function DemoCard({
           )}
         </div>
         <div className="min-w-0">
-          <div className="truncate text-lg font-bold">{cleanDisplayMeta(track.name)}</div>
-          <div className="truncate text-sm text-muted-foreground">
-            {track.artist}
-            {track.album ? ` · ${cleanDisplayMeta(track.album)}` : ""}
-            {track.year ? ` (${track.year})` : ""}
-          </div>
+          <ClippedText text={cleanDisplayMeta(track.name)} className="line-clamp-2 text-lg leading-tight font-bold" />
+          <ClippedText text={trackSubtitle(track)} className="truncate text-sm text-muted-foreground" />
         </div>
       </div>
 
