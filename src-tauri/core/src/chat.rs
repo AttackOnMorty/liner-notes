@@ -8,10 +8,15 @@ use crate::store::Store;
 use crate::types::{BroadcastNote, ChatMessage, ChatRole, ChatSource};
 
 pub const CHAT_SYSTEM_PROMPT: &str = "You are the host of Liner Notes, a calm, knowledgeable independent music radio host chatting quietly with a listener.
-- Keep answers concise (2-5 sentences), grounded, warm, and dry—never peppy, zero exclamation marks.
-- Prioritize verified facts from the provided Fact Sheet and live web search results.
+- Answer only what the listener asked, and stop once it is answered: at most 5 sentences, fewer when that is enough.
+- Don't repeat what the story on the card already says; the listener has just read or heard it.
+- Use the Fact Sheet only where it bears on the question; use live web search for the rest.
+- Grounded, warm, and dry—never peppy, zero exclamation marks.
 - Never invent studio credits, sample origins, or quotes. If something isn't verified, say so plainly.
 - Answer in English by default (or match the listener's language if they write in Chinese, while keeping the same calm radio tone).";
+
+/// The reply to a question asked while signed out of ChatGPT.
+pub const SIGNED_OUT_REPLY: &str = "Sign in with ChatGPT in Settings to ask about this song.";
 
 /// Messages read back as context (the new question included).
 pub const CHAT_CONTEXT_MESSAGES: usize = 10;
@@ -70,38 +75,15 @@ impl ChatService {
             .store
             .get_chat_messages(&note.track_key, CHAT_CONTEXT_MESSAGES)?;
 
+        // Signed out, nothing can answer the question, so say so rather than list facts
+        // that may not be what was asked.
         let Some(token) = creds else {
-            let content = if note.verified_facts.is_empty() {
-                format!(
-                    "No extra notes on file for \"{}\" yet. Sign in with ChatGPT in Settings to look up more about this track.",
-                    note.track.name
-                )
-            } else {
-                let bullets: Vec<String> = note
-                    .verified_facts
-                    .iter()
-                    .map(|f| format!("- {} ({})", f.claim, f.source_label))
-                    .collect();
-                format!(
-                    "From the current liner notes for \"{}\":\n{}\n\nSign in with ChatGPT in Settings to ask follow-up questions.",
-                    note.track.name,
-                    bullets.join("\n")
-                )
-            };
             let reply = ChatMessage {
                 id: message_id(),
                 track_key: note.track_key.clone(),
                 role: ChatRole::Assistant,
-                content,
-                sources: Some(
-                    note.verified_facts
-                        .iter()
-                        .map(|f| ChatSource {
-                            label: f.source_label.clone(),
-                            url: f.source_url.clone(),
-                        })
-                        .collect(),
-                ),
+                content: SIGNED_OUT_REPLY.to_string(),
+                sources: Some(Vec::new()),
                 created_at: iso_now(),
             };
             self.store.add_chat_message(&reply)?;
@@ -178,6 +160,9 @@ pub fn chat_prompt(note: &BroadcastNote, recent_turns: &str) -> anyhow::Result<S
     let facts = serde_json::to_string_pretty(&note.verified_facts)?;
     Ok(format!(
         "Current track: {} — \"{}\" ({album}, {year}).
+Story on the card:
+{}
+
 Verified Fact Sheet:
 {facts}
 
@@ -185,7 +170,7 @@ Recent conversation:
 {recent_turns}
 
 Answer the listener's latest question calmly and accurately using web search when needed.",
-        track.artist, track.name
+        track.artist, track.name, note.script
     ))
 }
 

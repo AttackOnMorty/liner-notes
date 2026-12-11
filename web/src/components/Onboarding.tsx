@@ -482,7 +482,8 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         </CardAction>
       </CardHeader>
 
-      <ScrollArea className="min-h-0 flex-1">
+      {/* Keyed by step, so each step opens at its top. */}
+      <ScrollArea key={step} className="min-h-0 flex-1">
       <CardContent className="flex flex-col gap-6 py-1" key={step}>
         {step === "demo" && (
           <>

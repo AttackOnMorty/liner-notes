@@ -464,9 +464,9 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: `core/src/chat/tests.rs::the_question_is_saved_first_trimmed_with_a_msg_id`
 - **CHAT-03** History = latest 10 messages for the trackKey (includes the new question); the last 6 become `Listener: …` / `Host: …` lines (`CS:34`, `CS:61-64`).
   Test: `core/src/chat/tests.rs::the_prompt_holds_the_last_six_of_ten_messages`
-- **CHAT-04** No credentials → saved assistant reply: with facts `From the current liner notes for "<raw name>":\n- <claim> (<sourceLabel>)…\n\nSign in with ChatGPT in Settings to ask follow-up questions.`; without facts `No extra notes on file for "<raw name>" yet. Sign in with ChatGPT in Settings to look up more about this track.`; sources = all facts `{label: sourceLabel, url: sourceUrl}` (`CS:36-59`).
-  Test: `core/src/chat/tests.rs::signed_out_answers_from_the_card_facts`
-- **CHAT-05** Online: `instructions = CHAT_SYSTEM_PROMPT` (`CS:7-11`), input = inline prompt with artist, raw name, album or `Unknown album`, year or `unknown year`, facts JSON (2-space), recent turns (`CS:66-73`); web search on; no abort; 50 s timeout (RES-10).
+- **CHAT-04** No credentials → saved assistant reply `Sign in with ChatGPT in Settings to ask about this song.` with no sources and no model call; the card's facts are not listed, since they may not answer what was asked (changed 2026-12-11; v19 listed them).
+  Test: `core/src/chat/tests.rs::signed_out_says_to_sign_in_instead_of_answering`
+- **CHAT-05** Online: `instructions = CHAT_SYSTEM_PROMPT` (`CS:7-11`), input = inline prompt with artist, raw name, album or `Unknown album`, year or `unknown year`, the card's story script, facts JSON (2-space), recent turns (`CS:66-73`); the instructions say to answer only what was asked (at most 5 sentences, fewer when enough), not to repeat the card's story, and to use the facts only where they bear on the question (changed 2026-12-11); web search on; no abort; 50 s timeout (RES-10).
   Test: `core/src/chat/tests.rs::online_the_request_matches_v19`
 - **CHAT-06** Model call fails → delete the user message, propagate the error (shown as friendly) (`CS:84-88`, `IX:833-841`).
   Test: `core/src/chat/tests.rs::a_failed_answer_removes_the_question_and_returns_the_error`; `core/src/app/tests.rs::ask_needs_a_story_then_a_question_and_emits_after_answering`

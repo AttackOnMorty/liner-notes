@@ -486,6 +486,7 @@ export function App() {
 
   const chatInputRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const lastQuestionRef = useRef<HTMLDivElement | null>(null);
 
   const liveNoteId = snapshot?.currentNote?.id ?? null;
   useEffect(() => {
@@ -577,9 +578,17 @@ export function App() {
     setChatError(null);
   }, [activeTrackId]);
 
+  // A question just sent: show it and the "Looking that up…" line at the bottom.
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ block: "end" });
-  }, [snapshot?.chatMessages.length, cardSide, pendingQuestion]);
+    if (pendingQuestion) chatEndRef.current?.scrollIntoView({ block: "end" });
+  }, [pendingQuestion]);
+
+  // An answer arrived, or the thread opened: put the latest question at the top, so the
+  // answer is read from its first line.
+  const lastChatMessageId = snapshot?.chatMessages.at(-1)?.id;
+  useEffect(() => {
+    if (cardSide === "back") lastQuestionRef.current?.scrollIntoView({ block: "start" });
+  }, [lastChatMessageId, cardSide]);
 
   const isSpeakingCurrentNote = Boolean(
     snapshot?.ducking.phase === "speaking" &&
@@ -906,6 +915,7 @@ export function App() {
       </Card>
     );
   } else if (cardSide === "back") {
+    const lastQuestionId = chatMessages.findLast((m) => m.role === "user")?.id;
     card = (
       <Card key="back" className="min-h-0 flex-1">
         <CardHeader>
@@ -924,7 +934,12 @@ export function App() {
             {banners}
             <MessageGroup>
               {chatMessages.map((msg) => (
-                <Message key={msg.id} align={msg.role === "user" ? "end" : "start"}>
+                <Message
+                  key={msg.id}
+                  ref={msg.id === lastQuestionId ? lastQuestionRef : undefined}
+                  className="scroll-mt-2"
+                  align={msg.role === "user" ? "end" : "start"}
+                >
                   <MessageContent>
                     <Bubble variant={msg.role === "user" ? "default" : "muted"}>
                       <BubbleContent>
@@ -1003,7 +1018,8 @@ export function App() {
           </CardAction>
         </CardHeader>
 
-        <ScrollArea className="min-h-0 flex-1">
+        {/* Keyed by song, so a new story starts at its top rather than where the last one was scrolled to. */}
+        <ScrollArea key={displayTrack.id} className="min-h-0 flex-1">
           <CardContent className="flex flex-col gap-4 pt-1 pb-2">
             {banners}
             {researchProgress ? (

@@ -6,8 +6,8 @@ use async_trait::async_trait;
 
 use super::*;
 use crate::llm::UrlCitation;
-use crate::test_support::{fact, note_for, track, FakeLlm};
-use crate::types::{FactCategory, StoryTier};
+use crate::test_support::{note_for, track, FakeLlm};
+use crate::types::StoryTier;
 
 struct Creds(bool);
 
@@ -106,50 +106,18 @@ async fn the_prompt_holds_the_last_six_of_ten_messages() {
 }
 
 #[tokio::test]
-async fn signed_out_answers_from_the_card_facts() {
+async fn signed_out_says_to_sign_in_instead_of_answering() {
     let s = setup(false);
-    let mut n = note(StoryTier::A);
-    n.verified_facts.push(unsourced_fact());
-    let reply = s.chat.ask_about_track(&n, "Tell me more").await.unwrap();
-    assert_eq!(
-        reply.content,
-        "From the current liner notes for \"Life's What You Make It\":\n\
-         - Recorded live to tape in one take. (Pitchfork)\n\
-         - A second fact. (Liner notes)\n\n\
-         Sign in with ChatGPT in Settings to ask follow-up questions."
-    );
-    assert_eq!(
-        reply.sources.unwrap(),
-        vec![
-            ChatSource {
-                label: "Pitchfork".into(),
-                url: Some("https://pitchfork.com/reviews/test".into())
-            },
-            ChatSource {
-                label: "Liner notes".into(),
-                url: None
-            }
-        ]
-    );
+    let n = note(StoryTier::A);
+    let reply = s
+        .chat
+        .ask_about_track(&n, "Tell me more about the singer")
+        .await
+        .unwrap();
+    assert_eq!(reply.content, SIGNED_OUT_REPLY);
+    assert_eq!(reply.sources, Some(Vec::new()));
     assert!(s.llm.requests.lock().unwrap().is_empty());
     assert_eq!(s.store.get_chat_messages(&n.track_key, 30).unwrap().len(), 2);
-
-    let bare = note(StoryTier::C);
-    let reply = s.chat.ask_about_track(&bare, "Anything?").await.unwrap();
-    assert_eq!(
-        reply.content,
-        "No extra notes on file for \"Life's What You Make It\" yet. Sign in with ChatGPT in Settings to look up more about this track."
-    );
-    assert_eq!(reply.sources, Some(Vec::new()));
-}
-
-fn unsourced_fact() -> crate::types::VerifiedFact {
-    crate::types::VerifiedFact {
-        claim: "A second fact.".into(),
-        source_label: "Liner notes".into(),
-        source_url: None,
-        ..fact(FactCategory::SenseOfPlace)
-    }
 }
 
 #[tokio::test]
@@ -169,9 +137,11 @@ async fn online_the_request_matches_v19() {
         req.input,
         format!(
             "Current track: Talk Talk — \"Life's What You Make It\" (The Colour of Spring, 1986).\n\
+             Story on the card:\n{}\n\n\
              Verified Fact Sheet:\n{facts}\n\n\
              Recent conversation:\nListener: Who produced it?\n\n\
-             Answer the listener's latest question calmly and accurately using web search when needed."
+             Answer the listener's latest question calmly and accurately using web search when needed.",
+            n.script
         )
     );
 
@@ -180,7 +150,7 @@ async fn online_the_request_matches_v19() {
     unknown.track.year = None;
     let prompt = chat_prompt(&unknown, "").unwrap();
     assert!(prompt.starts_with(
-        "Current track: Talk Talk — \"Life's What You Make It\" (Unknown album, unknown year).\nVerified Fact Sheet:\n[]"
+        "Current track: Talk Talk — \"Life's What You Make It\" (Unknown album, unknown year).\nStory on the card:\n"
     ));
 }
 
