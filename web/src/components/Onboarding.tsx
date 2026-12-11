@@ -516,10 +516,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                   {asking ? "Waiting for your answer…" : "Allow access"}
                 </button>
               ) : access === "allowed" ? (
-                <>
-                  <div className="ll-onboard-ok">✓ Allowed</div>
-                  <div className="ll-hint">Play a song in Spotify before the next step.</div>
-                </>
+                <div className="ll-onboard-ok">✓ Allowed</div>
               ) : access === "denied" ? (
                 <>
                   <div>
@@ -612,7 +609,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                       </span>
                     )
                   )}
-                  {queueTest && !queueTest.busy && (
+                  {queueTest && !queueTest.busy && !waitingForPlay && (
                     <button className="ll-seg-btn" onClick={() => void handleTestQueue()}>
                       Test again
                     </button>
