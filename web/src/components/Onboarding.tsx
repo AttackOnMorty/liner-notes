@@ -334,7 +334,8 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
   // macOS sends no notice when the permission changes (e.g. in System Settings), so
   // check it every second while this step is open.
   const [access, setAccess] = useState<SpotifyAccess | null>(null);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"opening" | "asking" | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
   useEffect(() => {
     if (step !== "spotifyAccess" || asking) return;
     let cancelled = false;
@@ -350,12 +351,28 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
     };
   }, [step, asking]);
 
+  // macOS only asks while Spotify is running, so open it first (behind this window) if needed.
   const handleAllowAccess = async () => {
-    setAsking(true);
+    setAccessError(null);
     try {
+      if ((await spotifyAccess(false)) === "notRunning") {
+        setAsking("opening");
+        await openSpotify();
+        const deadline = Date.now() + 15_000;
+        while ((await spotifyAccess(false)) === "notRunning") {
+          if (Date.now() > deadline) {
+            setAccessError("Spotify didn’t open. Open it yourself, then press Allow access again.");
+            return;
+          }
+          await new Promise((done) => setTimeout(done, 500));
+        }
+      }
+      setAsking("asking");
       setAccess(await spotifyAccess(true));
+    } catch (err) {
+      setAccessError(errorText(err));
     } finally {
-      setAsking(false);
+      setAsking(null);
     }
   };
 
@@ -412,6 +429,22 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
       </FieldDescription>
     ) : null;
 
+  const testVoiceButton = (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={!settings.hasFishApiKey || Boolean(fishPlayback)}
+      onClick={() => void handleTestFish()}
+    >
+      <Icon name="volume-2" />
+      {fishPlayback?.phase === "loading"
+        ? "Testing…"
+        : fishPlayback?.phase === "playing"
+          ? `Speaking… ${formatClock(fishPlayback.remainingSec ?? 0)}`
+          : "Test voice"}
+    </Button>
+  );
+
   const errorAlert = (text: string | null | undefined) =>
     text ? (
       <Alert variant="destructive" ref={scrollIntoView}>
@@ -455,20 +488,17 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
 
         {step === "chatgpt" && (
           <>
-            <p>
-              Liner Notes looks up each song’s story with your ChatGPT account. Your browser opens to sign
-              in.
-            </p>
+            <p>Liner Notes finds each song’s story with your ChatGPT account.</p>
             {chatGptDone ? (
               <Done>Signed in{settings.chatGptEmail ? ` as ${settings.chatGptEmail}` : ""}</Done>
             ) : (
-              <Field>
+              <Field className="gap-2">
                 <div>
                   <Button disabled={chatGpt.phase === "opening"} onClick={() => void chatGpt.start(startChatGptOAuth)}>
                     {chatGpt.phase === "opening" ? "Opening…" : "Sign in"}
                   </Button>
                 </div>
-                {renderSignInStatus(chatGpt)}
+                {renderSignInStatus(chatGpt) ?? <FieldDescription>Opens in your browser.</FieldDescription>}
               </Field>
             )}
           </>
@@ -476,23 +506,27 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
 
         {step === "fish" && (
           <>
-            <p>Fish Audio reads each story aloud.</p>
-            <ol className="grid list-decimal gap-5 ps-5 marker:font-bold">
-              <li>
-                Open <ExternalLink url={FISH_API_KEYS_URL}>Fish Audio API keys</ExternalLink> and create a key.
-              </li>
-              <li>
-                {settings.hasFishApiKey && !editingFishKey ? (
-                  <div className="space-y-2">
-                    <span>Paste the key here:</span>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <Button variant="outline" size="sm" onClick={() => setEditingFishKey(true)}>
-                        Change
-                      </Button>
-                      <Done>Key saved</Done>
-                    </div>
-                  </div>
-                ) : (
+            <p>Liner Notes reads each story aloud in a Fish Audio voice.</p>
+            {settings.hasFishApiKey && !editingFishKey ? (
+              <div className="flex flex-col items-start gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button variant="outline" size="sm" onClick={() => setEditingFishKey(true)}>
+                    Change
+                  </Button>
+                  <Done>Key saved</Done>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  {testVoiceButton}
+                  {fishVoiceOk && !fishPlayback && <Done>Voice works</Done>}
+                </div>
+                {fishError && <FieldError>{fishError}</FieldError>}
+              </div>
+            ) : (
+              <ol className="grid list-decimal gap-5 ps-5 marker:font-bold">
+                <li>
+                  Open <ExternalLink url={FISH_API_KEYS_URL}>Fish Audio API keys</ExternalLink> and create a key.
+                </li>
+                <li>
                   <Field className="gap-2">
                     <FieldLabel htmlFor="fish-key" className="text-[length:inherit] leading-[inherit] font-normal">
                       Paste the key here:
@@ -515,51 +549,39 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                     </div>
                     {fishError && <FieldError>{fishError}</FieldError>}
                   </Field>
-                )}
-              </li>
-              <li className="space-y-2">
-                <span>Check the voice:</span>
-                <div className="flex flex-wrap items-center gap-3">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!settings.hasFishApiKey || Boolean(fishPlayback)}
-                    onClick={() => void handleTestFish()}
-                  >
-                    <Icon name="volume-2" />
-                    {fishPlayback?.phase === "loading"
-                      ? "Testing…"
-                      : fishPlayback?.phase === "playing"
-                        ? `Speaking… ${formatClock(fishPlayback.remainingSec ?? 0)}`
-                        : "Test voice"}
-                  </Button>
-                  {fishVoiceOk && !fishPlayback && <Done>Voice works</Done>}
-                </div>
-                {settings.hasFishApiKey && !editingFishKey && fishError && <FieldError>{fishError}</FieldError>}
-              </li>
-            </ol>
+                </li>
+                <li className="space-y-2">
+                  <span>Check the voice:</span>
+                  <div>{testVoiceButton}</div>
+                </li>
+              </ol>
+            )}
           </>
         )}
 
         {step === "spotifyAccess" && (
           <>
             <p>
-              Liner Notes needs to see what’s playing in Spotify and turn it down while it reads. macOS will
-              ask you once.
+              Liner Notes needs control of Spotify to follow what’s playing and lower the music during a
+              story.
             </p>
-            {access === "notRunning" ? (
-              <div className="flex flex-col items-start gap-2">
-                <span>Open Spotify first.</span>
-                <Button variant="outline" size="sm" onClick={() => void openSpotify()}>
-                  Open Spotify
-                </Button>
-              </div>
-            ) : access === "undecided" ? (
-              <div>
-                <Button disabled={asking} onClick={() => void handleAllowAccess()}>
-                  {asking ? "Waiting for your answer…" : "Allow access"}
-                </Button>
-              </div>
+            {access === "notRunning" || access === "undecided" ? (
+              <Field className="gap-2">
+                <div>
+                  <Button disabled={Boolean(asking)} onClick={() => void handleAllowAccess()}>
+                    {asking === "opening"
+                      ? "Opening Spotify…"
+                      : asking === "asking"
+                        ? "Waiting for your answer…"
+                        : "Allow access"}
+                  </Button>
+                </div>
+                {accessError ? (
+                  <FieldError>{accessError}</FieldError>
+                ) : (
+                  <FieldDescription>macOS will ask you to confirm.</FieldDescription>
+                )}
+              </Field>
             ) : access === "allowed" ? (
               <Done>Allowed</Done>
             ) : access === "denied" ? (
@@ -583,12 +605,11 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
 
         {step === "spotify" && (
           <>
-            <p>
-              You’ll need Spotify Premium and a small developer app (about 3 min), so each story is ready
-              before its song starts.
-            </p>
+            <p>Liner Notes uses your Spotify queue to have each story ready before its song.</p>
             {!spotifyDone ? (
-              <ol className="grid list-decimal gap-5 ps-5 marker:font-bold">
+              <>
+                <p>You’ll need Spotify Premium and a developer app (about 3 min):</p>
+                <ol className="grid list-decimal gap-5 ps-5 marker:font-bold">
                 <li>
                   Open <ExternalLink url={SPOTIFY_DASHBOARD_URL}>Spotify Developer Dashboard</ExternalLink> and
                   click <strong>Create app</strong>. Any name and description will do.
@@ -645,6 +666,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                   </Field>
                 </li>
               </ol>
+              </>
             ) : (
               <div className="grid gap-3">
                 <Done>Connected</Done>

@@ -128,11 +128,11 @@ async fn spotify_access(core: State<'_, Core>, ask: bool) -> CmdResult<PlayerAcc
     Ok(core.0.spotify_access(ask).await)
 }
 
-/// Opens (or brings forward) the Spotify desktop app.
+/// Launches the Spotify desktop app behind this window, so macOS can ask for access to it.
 #[tauri::command]
 fn open_spotify() {
     thread::spawn(|| {
-        let _ = Command::new("/usr/bin/open").args(["-b", "com.spotify.client"]).status();
+        let _ = Command::new("/usr/bin/open").args(["-g", "-b", "com.spotify.client"]).status();
     });
 }
 
