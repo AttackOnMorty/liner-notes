@@ -26,30 +26,25 @@ All three are needed: there is no offline voice and no other music service.
 
 ## Install
 
-Download the latest `.dmg` from [Releases](../../releases), or with Homebrew:
-
-```bash
-brew install --cask <owner>/tap/liner-notes   # TODO: replace <owner> once the tap exists
-```
+Download the latest `.dmg` from [Releases](../../releases).
 
 ## Setup
 
-The first time you open Liner Notes it plays a sample story, then walks you through three steps. Each one is checked on the spot.
+The first time you open Liner Notes it plays a sample story, then walks you through four steps. Each one is checked on the spot.
 
 1. **Sign in with ChatGPT.** Your browser opens; come back to the app when it says you're signed in.
-2. **Paste your Fish Audio API key.** The app speaks a test line.
-3. **Connect Spotify.**
+2. **Paste your Fish Audio API key**, then press **Test voice**.
+3. **Allow access to Spotify.** Spotify opens, then choose **Allow** in the macOS prompt. That is how Liner Notes sees the current song and lowers the volume.
+4. **Connect your Spotify queue.**
    1. Open the [Spotify developer dashboard](https://developer.spotify.com/dashboard) and create an app.
    2. Add this redirect URI (the app has a copy button): `http://127.0.0.1:47821/oauth/spotify/callback`
    3. Tick **Web API**, save, and paste the app's Client ID into Liner Notes.
    4. The app reads your queue as a test.
 
-macOS will ask once whether Liner Notes may control Spotify. Allow it: that is how it sees the current song and lowers the volume.
-
 ## Privacy
 
-- **Sent to OpenAI:** the title, artist and album of songs being researched, and your chat questions.
-- **Sent to Fish Audio:** the text of each story, to turn it into speech.
+- **Sent to OpenAI:** the title, artist and album of songs being researched, and your chat questions with the song's story.
+- **Sent to Fish Audio:** the text of each story, to turn it into speech. Fish Audio's [terms](https://fish.audio/terms) let it use that text to improve its models.
 - **Sent to Spotify:** requests for your queue, with your own token.
 - **Kept on your Mac:** everything else, including your listening history, stories, audio and settings, in `~/Library/Application Support/Liner Notes`. Sign-in tokens and keys are stored in the macOS Keychain.
 
@@ -70,4 +65,6 @@ The app is a Tauri window: the interface is React (`web/`), and everything else 
 
 ## License
 
-[MIT](LICENSE). The KevinSans font in `web/src/styles/fonts` comes with its own license file.
+[MIT](LICENSE).
+
+The interface is built on [Looseleaf](https://github.com/kevintngo/looseleaf): the components in `web/src/components/ui`, the drawing code in `web/src/lib/ink` and the KevinSans font come from it, under its MIT license in [`web/src/styles/fonts/LICENSE-looseleaf.txt`](web/src/styles/fonts/LICENSE-looseleaf.txt).

@@ -4,23 +4,19 @@ Releases are built on GitHub Actions (`.github/workflows/release.yml`) when you 
 
 ## One-time setup
 
-### 1. Replace the placeholders
+### 1. The updater key
 
-- `TODO-OWNER` in `src-tauri/tauri.conf.json` (updater endpoint), `packaging/homebrew/liner-notes.rb` and the README's Homebrew line: your GitHub user or organisation.
-- The copyright holder in `LICENSE`.
+The app checks `latest.json` on GitHub at launch and installs newer releases for the next start. Updates are signed with the key whose public half is `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`. The private key is `~/.tauri/liner-notes.key` on the maintainer's Mac. Keep it safe: if it is lost, existing installs can no longer update.
 
-### 2. Make the updater key
-
-The app checks `latest.json` on GitHub at launch and installs newer releases for the next start. Updates must be signed with your own key:
+To start over with a new key (existing installs will then stop updating):
 
 ```bash
 pnpm tauri signer generate -w ~/.tauri/liner-notes.key
 ```
 
-- Paste the contents of `~/.tauri/liner-notes.key.pub` into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` and commit it.
-- Keep the private key safe. If you lose it, existing installs can no longer update.
+and paste `~/.tauri/liner-notes.key.pub` into `plugins.updater.pubkey`.
 
-### 3. Add the repository secrets
+### 2. Add the repository secrets
 
 GitHub → the repo → Settings → Secrets and variables → Actions → New repository secret.
 
@@ -35,9 +31,9 @@ GitHub → the repo → Settings → Secrets and variables → Actions → New r
 | `TAURI_SIGNING_PRIVATE_KEY` | The contents of `~/.tauri/liner-notes.key` |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The password you gave `tauri signer generate` (empty if none) |
 
-### 4. Create the Homebrew tap
+### 3. Create the Homebrew tap
 
-Create a public repo named `homebrew-tap` and copy `packaging/homebrew/liner-notes.rb` to `Casks/liner-notes.rb` in it. Users then install with `brew install --cask <owner>/tap/liner-notes`.
+Create a public repo named `homebrew-tap` and copy `packaging/homebrew/liner-notes.rb` to `Casks/liner-notes.rb` in it. Users then install with `brew install --cask AttackOnMorty/tap/liner-notes`; add that line to the README's Install section.
 
 ## Each release
 

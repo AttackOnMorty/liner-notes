@@ -51,9 +51,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "TODO: paste the contents of the .key.pub made by `pnpm tauri signer generate` (see docs/RELEASING.md)",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNDN0FFMjhBQTU1M0VCRkIKUldUNzYxT2xpdUo2UE0wbXZCMXZBOVZmQllNanJaQ3lNN0RvVE5ybjY3bks0MkYyRmhQcEhCMnUK",
       "endpoints": [
-        "https://github.com/TODO-OWNER/liner-notes/releases/latest/download/latest.json"
+        "https://github.com/AttackOnMorty/liner-notes/releases/latest/download/latest.json"
       ]
     }
   }
