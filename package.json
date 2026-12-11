@@ -12,7 +12,8 @@
     "test": "cargo test --manifest-path src-tauri/Cargo.toml --workspace",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "tauri:build:local": "sh scripts/build-local.sh"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.2",
