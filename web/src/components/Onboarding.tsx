@@ -414,7 +414,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "demo" && (
           <>
             <div className="ll-onboarding-lede">
-              Each song’s real story, read as it starts:
+              Every song has a story. Here’s one:
             </div>
             {demoNote ? (
               <DemoCard
