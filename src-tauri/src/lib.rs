@@ -211,9 +211,6 @@ pub fn run() {
             tauri::async_runtime::spawn(install_update_for_next_launch(app.handle().clone()));
 
             if let Some(window) = app.get_webview_window("main") {
-                // Draw the UI at 80% so the window sits smaller on a 1080p display;
-                // the window size in tauri.conf.json is scaled to match.
-                let _ = window.set_zoom(0.8);
                 #[cfg(target_os = "macos")]
                 stay_on_own_space(&window);
             }

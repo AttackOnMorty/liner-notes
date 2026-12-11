@@ -1,5 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowLeft, AudioLines, Check, Copy, Square, Volume2, X } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Highlight } from "@/components/ui/highlight";
+import { Icon } from "@/components/ui/icon";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { P } from "@/components/ui/typography";
 import type { BroadcastNote, RadioSnapshot, SpotifyTrack } from "../../../shared/types";
 import {
   getDemoNote,
@@ -81,7 +97,7 @@ function ExternalLink({ url, children }: { url: string; children: React.ReactNod
   return (
     <a
       href={url}
-      className="ll-step-link"
+      className="text-link underline underline-offset-2 hover:text-link-hover"
       onClick={(e) => {
         e.preventDefault();
         void openExternalUrl(url);
@@ -89,6 +105,16 @@ function ExternalLink({ url, children }: { url: string; children: React.ReactNod
     >
       {children} ↗
     </a>
+  );
+}
+
+/** A finished step, in green with a check, the way the library marks a success. */
+function Done({ children }: { children: React.ReactNode }) {
+  return (
+    <p role="status" className="flex items-center gap-2 font-bold text-green">
+      <Icon name="circle-check" />
+      {children}
+    </p>
   );
 }
 
@@ -122,72 +148,68 @@ function DemoCard({
   const timeSec = playing ? remainingSec : note.audioDurationSec;
 
   return (
-    <div className="ll-onboard-demo">
-      <div className="ll-track-identity">
-        <div className="ll-cover">
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-sm bg-paper-shade text-muted-foreground">
           {track.artworkUrl && !coverBroken ? (
-            <img src={track.artworkUrl} alt="" onError={() => setCoverBroken(true)} />
+            <img src={track.artworkUrl} alt="" className="size-full object-cover" onError={() => setCoverBroken(true)} />
           ) : (
-            <span>{track.year ?? "♪"}</span>
+            <span className="ll-num text-sm">{track.year ?? "♪"}</span>
           )}
         </div>
-        <div className="ll-track-meta">
-          <div className="ll-track-title">{cleanDisplayMeta(track.name)}</div>
-          <div className="ll-track-sub">
+        <div className="min-w-0">
+          <div className="truncate text-lg font-bold">{cleanDisplayMeta(track.name)}</div>
+          <div className="truncate text-sm text-muted-foreground">
             {track.artist}
             {track.year ? ` (${track.year})` : ""}
           </div>
         </div>
       </div>
 
-      <div className="ll-story-rail">
-        <button
-          type="button"
-          className={`ll-note-play ${playing ? "speaking" : ""}`}
-          onClick={onHear}
-          aria-label={playing ? "Stop the sample" : "Hear a sample"}
-        >
-          {playing ? <Square size={10} /> : <AudioLines size={13} />}
-          <span>{playing ? "Stop" : "Hear a sample"}</span>
-          {timeSec ? <span className="ll-note-play-time">{formatClock(timeSec)}</span> : null}
-        </button>
-        <div className="ll-story-text">
-          {hlStart < 0 ? (
-            script
-          ) : (
-            <>
-              {script.slice(0, hlStart)}
-              <span className="ll-hl">{script.slice(hlStart, hlEnd)}</span>
-              {script.slice(hlEnd)}
-            </>
-          )}
-        </div>
-        {sources.length > 0 && (
-          <div className="ll-sources">
-            {sources.map((src, idx) => (
-              <React.Fragment key={idx}>
-                {idx > 0 && <span className="ll-source-sep" aria-hidden="true">·</span>}
-                {src.url ? (
-                  <a
-                    href={src.url}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      if (src.url) void openExternalUrl(src.url);
-                    }}
-                    className="ll-source-link"
-                    title={src.fullLabel}
-                  >
-                    <span className="ll-source-text">{src.label}</span>
-                    <span className="ll-source-arrow" aria-hidden="true">↗</span>
-                  </a>
-                ) : (
-                  <span className="ll-source-text">{src.label}</span>
-                )}
-              </React.Fragment>
-            ))}
-          </div>
-        )}
+      <div>
+        <Button variant="secondary" size="sm" onClick={onHear} aria-label={playing ? "Stop the sample" : "Hear a sample"}>
+          <Icon name={playing ? "square" : "audio-lines"} />
+          {playing ? "Stop" : "Hear a sample"}
+          {timeSec ? <span className="ll-num font-normal">{formatClock(timeSec)}</span> : null}
+        </Button>
       </div>
+
+      <P className="[&:not(:first-child)]:mt-0">
+        {hlStart < 0 ? (
+          script
+        ) : (
+          <>
+            {script.slice(0, hlStart)}
+            <Highlight>{script.slice(hlStart, hlEnd)}</Highlight>
+            {script.slice(hlEnd)}
+          </>
+        )}
+      </P>
+
+      {sources.length > 0 && (
+        <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground">
+          {sources.map((src, idx) => (
+            <React.Fragment key={idx}>
+              {idx > 0 && <span aria-hidden="true">·</span>}
+              {src.url ? (
+                <a
+                  href={src.url}
+                  title={src.fullLabel}
+                  className="underline underline-offset-2 hover:text-link-hover"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    if (src.url) void openExternalUrl(src.url);
+                  }}
+                >
+                  {src.label} ↗
+                </a>
+              ) : (
+                <span>{src.label}</span>
+              )}
+            </React.Fragment>
+          ))}
+        </p>
+      )}
     </div>
   );
 }
@@ -381,41 +403,42 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
               ? { label: "Step 4 of 4", title: "Connect your Spotify queue" }
               : { label: null, title: "You’re set" };
 
-  const renderSignInStatus = (
-    signIn: ReturnType<typeof useBrowserSignIn>,
-    done: boolean,
-    doneText: string
-  ) =>
-    done ? (
-      <div className="ll-onboard-ok">✓ {doneText}</div>
-    ) : signIn.error ? (
-      <div className="ll-error-banner" role="alert" ref={scrollIntoView}>
-        {signIn.error}
-      </div>
+  const renderSignInStatus = (signIn: ReturnType<typeof useBrowserSignIn>) =>
+    signIn.error ? (
+      <FieldError ref={scrollIntoView}>{signIn.error}</FieldError>
     ) : signIn.phase === "waiting" ? (
-      <div className="ll-hint" ref={scrollIntoView}>
+      <FieldDescription role="status" ref={scrollIntoView}>
         Finish signing in from your browser…
-      </div>
+      </FieldDescription>
+    ) : null;
+
+  const errorAlert = (text: string | null | undefined) =>
+    text ? (
+      <Alert variant="destructive" ref={scrollIntoView}>
+        <Icon name="circle-alert" />
+        <AlertDescription>{text}</AlertDescription>
+      </Alert>
     ) : null;
 
   return (
-    <div className="ll-side-view ll-onboard" role="dialog" aria-label="Set up Liner Notes">
-      <div className="ll-onboard-head">
-        <div>
-          {head.label && <div className="ll-section-label">{head.label}</div>}
-          <h2 className="ll-page-title">{head.title}</h2>
-        </div>
-        <button className="ll-icon-btn" onClick={onClose} aria-label="Close setup">
-          <X size={14} />
-        </button>
-      </div>
+    <section role="dialog" aria-label="Set up Liner Notes" className="flex min-h-0 flex-1 flex-col gap-6">
+      <CardHeader>
+        <CardTitle>
+          <h2>{head.title}</h2>
+        </CardTitle>
+        {head.label && <CardDescription>{head.label}</CardDescription>}
+        <CardAction>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close setup">
+            <Icon name="x" />
+          </Button>
+        </CardAction>
+      </CardHeader>
 
-      <div className="ll-onboard-body" key={step}>
+      <ScrollArea className="min-h-0 flex-1">
+      <CardContent className="flex flex-col gap-6 py-1" key={step}>
         {step === "demo" && (
           <>
-            <div className="ll-onboarding-lede">
-              Every song has a story. Here’s one:
-            </div>
+            <p>Every song has a story. Here’s one:</p>
             {demoNote ? (
               <DemoCard
                 note={demoNote}
@@ -424,63 +447,56 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                 onHear={() => void handleHearDemo()}
               />
             ) : !demoError ? (
-              <div className="ll-hint">Loading the sample…</div>
+              <p className="text-sm text-muted-foreground">Loading the sample…</p>
             ) : null}
-            {demoError && (
-              <div className="ll-error-banner" role="alert">
-                {demoError}
-              </div>
-            )}
+            {errorAlert(demoError)}
           </>
         )}
 
         {step === "chatgpt" && (
           <>
-            <div className="ll-onboarding-lede">
-              Liner Notes looks up each song’s story with your ChatGPT account. Your browser
-              opens to sign in.
-            </div>
-            {!chatGptDone && (
-              <button
-                className="ll-listen-btn ll-onboard-action"
-                disabled={chatGpt.phase === "opening"}
-                onClick={() => void chatGpt.start(startChatGptOAuth)}
-              >
-                {chatGpt.phase === "opening" ? "Opening…" : "Sign in"}
-              </button>
-            )}
-            {renderSignInStatus(
-              chatGpt,
-              chatGptDone,
-              `Signed in${settings.chatGptEmail ? ` as ${settings.chatGptEmail}` : ""}`
+            <p>
+              Liner Notes looks up each song’s story with your ChatGPT account. Your browser opens to sign
+              in.
+            </p>
+            {chatGptDone ? (
+              <Done>Signed in{settings.chatGptEmail ? ` as ${settings.chatGptEmail}` : ""}</Done>
+            ) : (
+              <Field>
+                <div>
+                  <Button disabled={chatGpt.phase === "opening"} onClick={() => void chatGpt.start(startChatGptOAuth)}>
+                    {chatGpt.phase === "opening" ? "Opening…" : "Sign in"}
+                  </Button>
+                </div>
+                {renderSignInStatus(chatGpt)}
+              </Field>
             )}
           </>
         )}
 
         {step === "fish" && (
           <>
-            <div className="ll-onboarding-lede">
-              Fish Audio reads each story aloud.
-            </div>
-            <div className="ll-guide-box">
-              <div>
-                <strong>1.</strong> Open <ExternalLink url={FISH_API_KEYS_URL}>Fish Audio API keys</ExternalLink>{" "}
-                and create a key.
-              </div>
-              <div>
-                <strong>2.</strong> Paste it here:
+            <p>Fish Audio reads each story aloud.</p>
+            <ol className="grid list-decimal gap-5 ps-5 marker:font-bold">
+              <li>
+                Open <ExternalLink url={FISH_API_KEYS_URL}>Fish Audio API keys</ExternalLink> and create a key.
+              </li>
+              <li>
                 {settings.hasFishApiKey && !editingFishKey ? (
-                  <div className="ll-onboard-inline">
-                    <span className="ll-onboard-ok">✓ Key saved</span>
-                    <button className="ll-seg-btn" onClick={() => setEditingFishKey(true)}>
+                  <div className="flex items-center justify-between gap-3">
+                    <Done>Key saved</Done>
+                    <Button variant="outline" size="sm" onClick={() => setEditingFishKey(true)}>
                       Change
-                    </button>
+                    </Button>
                   </div>
                 ) : (
-                  <>
-                    <div className="ll-settings-form">
-                      <input
-                        className="ll-ask-input small"
+                  <Field>
+                    <FieldLabel htmlFor="fish-key" className="font-normal">
+                      Paste it here:
+                    </FieldLabel>
+                    <div className="flex gap-2">
+                      <Input
+                        id="fish-key"
                         type="password"
                         value={fishKey}
                         onChange={(e) => setFishKey(e.target.value)}
@@ -488,173 +504,170 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                           if (e.key === "Enter") void handleSaveFishKey();
                         }}
                         placeholder="API key"
-                        aria-label="Fish Audio API key"
+                        aria-invalid={fishError ? true : undefined}
                       />
-                      <button
-                        className="ll-listen-btn small"
-                        disabled={!fishKey.trim()}
-                        onClick={() => void handleSaveFishKey()}
-                      >
+                      <Button disabled={!fishKey.trim()} onClick={() => void handleSaveFishKey()}>
                         Save
-                      </button>
+                      </Button>
                     </div>
-                  </>
+                    {fishError && <FieldError>{fishError}</FieldError>}
+                  </Field>
                 )}
-              </div>
-              <div>
-                <strong>3.</strong> Check the voice:
-                <div className="ll-onboard-inline">
-                  <button
-                    className="ll-seg-btn with-icon"
+              </li>
+              <li className="space-y-2">
+                <span>Check the voice:</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
                     disabled={!settings.hasFishApiKey || Boolean(fishPlayback)}
                     onClick={() => void handleTestFish()}
                   >
-                    <Volume2 size={13} />
+                    <Icon name="volume-2" />
                     {fishPlayback?.phase === "loading"
                       ? "Testing…"
                       : fishPlayback?.phase === "playing"
                         ? `Speaking… ${formatClock(fishPlayback.remainingSec ?? 0)}`
                         : "Test voice"}
-                  </button>
-                  {fishVoiceOk && !fishPlayback && <span className="ll-onboard-ok">✓ Voice works</span>}
+                  </Button>
+                  {fishVoiceOk && !fishPlayback && <Done>Voice works</Done>}
                 </div>
-              </div>
-            </div>
-            {fishError && (
-              <div className="ll-error-banner" role="alert">
-                {fishError}
-              </div>
-            )}
+                {settings.hasFishApiKey && !editingFishKey && fishError && <FieldError>{fishError}</FieldError>}
+              </li>
+            </ol>
           </>
         )}
 
         {step === "spotifyAccess" && (
           <>
-            <div className="ll-onboarding-lede">
-              Liner Notes needs to see what’s playing in Spotify and turn it down while it reads.
-              macOS will ask you once.
-            </div>
-            <div className="ll-guide-box">
-              {access === "notRunning" ? (
-                <div className="ll-onboard-inline">
-                  <span>Open Spotify first.</span>
-                  <button className="ll-seg-btn" onClick={() => void openSpotify()}>
-                    Open Spotify
-                  </button>
-                </div>
-              ) : access === "undecided" ? (
-                <button
-                  className="ll-listen-btn ll-onboard-action"
-                  disabled={asking}
-                  onClick={() => void handleAllowAccess()}
-                >
+            <p>
+              Liner Notes needs to see what’s playing in Spotify and turn it down while it reads. macOS will
+              ask you once.
+            </p>
+            {access === "notRunning" ? (
+              <div className="flex items-center justify-between gap-3">
+                <span>Open Spotify first.</span>
+                <Button variant="outline" size="sm" onClick={() => void openSpotify()}>
+                  Open Spotify
+                </Button>
+              </div>
+            ) : access === "undecided" ? (
+              <div>
+                <Button disabled={asking} onClick={() => void handleAllowAccess()}>
                   {asking ? "Waiting for your answer…" : "Allow access"}
-                </button>
-              ) : access === "allowed" ? (
-                <div className="ll-onboard-ok">✓ Allowed</div>
-              ) : access === "denied" ? (
-                <>
-                  <div>
+                </Button>
+              </div>
+            ) : access === "allowed" ? (
+              <Done>Allowed</Done>
+            ) : access === "denied" ? (
+              <Alert variant="warning">
+                <Icon name="triangle-alert" />
+                <AlertDescription className="grid gap-3">
+                  <span>
                     It’s turned off. In System Settings, turn on <strong>Spotify</strong> under{" "}
                     <strong>Liner Notes</strong>.
+                  </span>
+                  <div>
+                    <Button variant="outline" size="sm" onClick={() => void openAutomationSettings()}>
+                      Open System Settings
+                    </Button>
                   </div>
-                  <button
-                    className="ll-seg-btn ll-onboard-action"
-                    onClick={() => void openAutomationSettings()}
-                  >
-                    Open System Settings
-                  </button>
-                </>
-              ) : null}
-            </div>
+                </AlertDescription>
+              </Alert>
+            ) : null}
           </>
         )}
 
         {step === "spotify" && (
           <>
-            <div className="ll-onboarding-lede">
-              You’ll need Spotify Premium and a small developer app (about 3 min), so each story is
-              ready before its song starts.
-            </div>
+            <p>
+              You’ll need Spotify Premium and a small developer app (about 3 min), so each story is ready
+              before its song starts.
+            </p>
             {!spotifyDone ? (
-              <div className="ll-guide-box">
-                <div>
-                  <strong>1.</strong> Open{" "}
-                  <ExternalLink url={SPOTIFY_DASHBOARD_URL}>Spotify Developer Dashboard</ExternalLink>{" "}
-                  and click <strong>Create app</strong>. Any name and description will do.
-                </div>
-                <div>
-                  <strong>2.</strong> Paste this into <strong>Redirect URIs</strong>, tick{" "}
-                  <strong>Web API</strong>, then <strong>Save</strong>:
-                  <div className="ll-redirect-row">
-                    <span className="ll-redirect-uri">{SPOTIFY_REDIRECT_URI}</span>
-                    <button
-                      className="ll-icon-btn small"
-                      onClick={() => void handleCopyRedirect()}
-                      title={copiedRedirect ? "Copied" : "Copy Redirect URI"}
-                      aria-label={copiedRedirect ? "Copied Redirect URI" : "Copy Redirect URI"}
-                    >
-                      {copiedRedirect ? <Check size={12} /> : <Copy size={12} />}
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <strong>3.</strong> Copy your <strong>Client ID</strong> from the app’s Settings
-                  and paste below:
-                  <div className="ll-settings-form">
-                    <input
-                      className="ll-ask-input small"
-                      value={spotifyClientId}
-                      onChange={(e) => setSpotifyClientId(e.target.value)}
-                      placeholder="Client ID"
-                      aria-label="Spotify Client ID"
+              <ol className="grid list-decimal gap-5 ps-5 marker:font-bold">
+                <li>
+                  Open <ExternalLink url={SPOTIFY_DASHBOARD_URL}>Spotify Developer Dashboard</ExternalLink> and
+                  click <strong>Create app</strong>. Any name and description will do.
+                </li>
+                <li className="space-y-2">
+                  <span>
+                    Paste this into <strong>Redirect URIs</strong>, tick <strong>Web API</strong>, then{" "}
+                    <strong>Save</strong>:
+                  </span>
+                  <InputGroup>
+                    <InputGroupInput
+                      readOnly
+                      value={SPOTIFY_REDIRECT_URI}
+                      aria-label="Redirect URI"
+                      className="font-mono text-sm"
                     />
-                    <button
-                      className="ll-listen-btn small"
-                      disabled={!spotifyClientId.trim() || spotify.phase === "opening"}
-                      onClick={() =>
-                        void spotify.start(() => startSpotifyQueueOAuth(spotifyClientId.trim()))
-                      }
-                    >
-                      {spotify.phase === "opening"
-                        ? "Opening…"
-                        : spotify.phase === "waiting"
-                          ? "Waiting…"
-                          : "Connect"}
-                    </button>
-                  </div>
-                  {/* Right under the button: below the box it would be out of view. */}
-                  {renderSignInStatus(spotify, false, "")}
-                </div>
-              </div>
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupButton
+                        size="icon-xs"
+                        onClick={() => void handleCopyRedirect()}
+                        aria-label={copiedRedirect ? "Copied Redirect URI" : "Copy Redirect URI"}
+                      >
+                        <Icon name={copiedRedirect ? "check" : "copy"} />
+                      </InputGroupButton>
+                    </InputGroupAddon>
+                  </InputGroup>
+                </li>
+                <li>
+                  <Field>
+                    <FieldLabel htmlFor="spotify-client-id" className="font-normal">
+                      Copy your Client ID from the app’s Settings and paste it here:
+                    </FieldLabel>
+                    <div className="flex gap-2">
+                      <Input
+                        id="spotify-client-id"
+                        value={spotifyClientId}
+                        onChange={(e) => setSpotifyClientId(e.target.value)}
+                        placeholder="Client ID"
+                        aria-invalid={spotify.error ? true : undefined}
+                      />
+                      <Button
+                        disabled={!spotifyClientId.trim() || spotify.phase === "opening"}
+                        onClick={() => void spotify.start(() => startSpotifyQueueOAuth(spotifyClientId.trim()))}
+                      >
+                        {spotify.phase === "opening"
+                          ? "Opening…"
+                          : spotify.phase === "waiting"
+                            ? "Waiting…"
+                            : "Connect"}
+                      </Button>
+                    </div>
+                    {/* Right under the button: further down it would be out of view. */}
+                    {renderSignInStatus(spotify)}
+                  </Field>
+                </li>
+              </ol>
             ) : (
-              <div className="ll-guide-box">
-                <div className="ll-onboard-ok">✓ Connected</div>
-                <div className="ll-onboard-inline">
+              <div className="grid gap-3">
+                <Done>Connected</Done>
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   {queueTest?.busy ? (
-                    <span className="ll-hint">Reading your queue…</span>
+                    <span className="text-sm text-muted-foreground">Reading your queue…</span>
                   ) : waitingForPlay ? (
-                    <span className="ll-hint">Play a song in Spotify to check what’s up next.</span>
+                    <span className="text-sm text-muted-foreground">
+                      Play a song in Spotify to check what’s up next.
+                    </span>
+                  ) : queueTest?.upcoming ? (
+                    <span className="min-w-0 text-sm">
+                      {queueTest.upcoming[0]
+                        ? `Up next: ${cleanDisplayMeta(queueTest.upcoming[0].name)} · ${queueTest.upcoming[0].artist}`
+                        : "Works. Your queue is empty right now."}
+                    </span>
                   ) : (
-                    queueTest?.upcoming && (
-                      <span className="ll-onboard-ok ll-onboard-track">
-                        {queueTest.upcoming[0]
-                          ? `✓ Up next: ${cleanDisplayMeta(queueTest.upcoming[0].name)} · ${queueTest.upcoming[0].artist}`
-                          : "✓ Works. Your queue is empty right now."}
-                      </span>
-                    )
+                    <span />
                   )}
                   {queueTest && !queueTest.busy && !waitingForPlay && (
-                    <button className="ll-seg-btn" onClick={() => void handleTestQueue()}>
+                    <Button variant="outline" size="sm" onClick={() => void handleTestQueue()}>
                       Test again
-                    </button>
+                    </Button>
                   )}
                 </div>
-              </div>
-            )}
-            {queueTest && !queueTest.busy && queueTest.error && (
-              <div className="ll-error-banner" role="alert">
-                {queueTest.error}
+                {queueTest && !queueTest.busy && errorAlert(queueTest.error)}
               </div>
             )}
           </>
@@ -662,40 +675,34 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
 
         {step === "done" && (
           <>
-            <div className="ll-onboarding-lede">
-              When a song you’ve queued starts, the music dips and Liner Notes reads its story.
-            </div>
-            <div className="ll-onboarding-lede">
-              Songs you didn’t queue still get a story on the card — press <strong>Hear</strong> to
-              listen.
-            </div>
+            <p>When a song you’ve queued starts, the music dips and Liner Notes reads its story.</p>
+            <p>
+              Songs you didn’t queue still get a story on the card — press <strong>Hear</strong> to listen.
+            </p>
           </>
         )}
-      </div>
+      </CardContent>
+      </ScrollArea>
 
-      <div className="ll-onboard-foot">
+      <CardFooter className="justify-between gap-3">
         {step !== "demo" ? (
-          <button className="ll-back-btn" onClick={goBack}>
-            <ArrowLeft size={14} />
+          <Button variant="ghost" onClick={goBack}>
+            <Icon name="arrow-left" />
             Back
-          </button>
+          </Button>
         ) : (
           <span />
         )}
         {step === "demo" ? (
-          <button className="ll-listen-btn" onClick={goNext}>
-            Set up
-          </button>
+          <Button onClick={goNext}>Set up</Button>
         ) : step === "done" ? (
-          <button className="ll-listen-btn" onClick={onClose}>
-            Start listening
-          </button>
+          <Button onClick={onClose}>Start listening</Button>
         ) : (
-          <button className="ll-listen-btn" disabled={!stepDone} onClick={goNext}>
+          <Button variant={stepDone ? "default" : "outline"} disabled={!stepDone} onClick={goNext}>
             Next
-          </button>
+          </Button>
         )}
-      </div>
-    </div>
+      </CardFooter>
+    </section>
   );
 }

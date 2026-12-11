@@ -1,5 +1,23 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Check, Copy, X } from "lucide-react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+  FieldTitle,
+} from "@/components/ui/field";
+import { Icon } from "@/components/ui/icon";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Separator } from "@/components/ui/separator";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Slider } from "@/components/ui/slider";
 import type { AppSettings } from "../../../shared/types";
 import {
   disconnectSpotifyQueue,
@@ -13,6 +31,13 @@ import {
 } from "../api";
 import { cleanDisplayMeta } from "../format";
 import { FISH_API_KEYS_URL, SPOTIFY_DASHBOARD_URL, SPOTIFY_REDIRECT_URI } from "../links";
+
+type Connection = "chatgpt" | "fish" | "spotify";
+interface Status {
+  on: Connection;
+  text: string;
+  error?: boolean;
+}
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -30,7 +55,9 @@ export function SettingsModal({
   );
   const [copiedRedirect, setCopiedRedirect] = useState(false);
   const [fishKey, setFishKey] = useState("");
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  // Each message sits under the connection it is about, as the library's Field does.
+  const [status, setStatus] = useState<Status | null>(null);
+  const ids = useId();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -45,12 +72,12 @@ export function SettingsModal({
   // Check a new connection on the spot, as onboarding does: a key that saves but
   // can't speak should say so now, not when the first story fails.
   const checkFish = async () => {
-    setStatusMsg("Testing the voice…");
+    setStatus({ on: "fish", text: "Testing the voice…" });
     try {
       await testFishVoice();
-      setStatusMsg("✓ Fish Audio works.");
+      setStatus({ on: "fish", text: "✓ Fish Audio works." });
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : String(err));
+      setStatus({ on: "fish", text: err instanceof Error ? err.message : String(err), error: true });
     }
   };
 
@@ -60,41 +87,42 @@ export function SettingsModal({
     spotifyWasConnected.current = settings.spotifyQueueConnected;
     if (!justConnected) return;
     setSpotifyExpanded(false);
-    setStatusMsg("Reading your queue…");
+    setStatus({ on: "spotify", text: "Reading your queue…" });
     testSpotifyQueue()
       .then(({ playing, upcoming }) =>
-        setStatusMsg(
-          !playing
+        setStatus({
+          on: "spotify",
+          text: !playing
             ? "✓ Spotify connected. Play a song to check what’s up next."
             : upcoming[0]
               ? `✓ Spotify works. Up next: ${cleanDisplayMeta(upcoming[0].name)} · ${upcoming[0].artist}`
-              : "✓ Spotify works. Your queue is empty right now."
-        )
+              : "✓ Spotify works. Your queue is empty right now.",
+        })
       )
-      .catch((err) => setStatusMsg(err instanceof Error ? err.message : String(err)));
+      .catch((err) => setStatus({ on: "spotify", text: err instanceof Error ? err.message : String(err), error: true }));
   }, [settings.spotifyQueueConnected]);
 
   const handleChatGptLogin = async () => {
-    setStatusMsg("Opening browser…");
+    setStatus({ on: "chatgpt", text: "Opening browser…" });
     try {
       await startChatGptOAuth();
     } catch {
-      setStatusMsg("Couldn’t start ChatGPT sign-in. Try again.");
+      setStatus({ on: "chatgpt", text: "Couldn’t start ChatGPT sign-in. Try again.", error: true });
       return;
     }
-    setTimeout(() => setStatusMsg(null), 2000);
+    setTimeout(() => setStatus(null), 2000);
   };
 
   const handleSpotifyConnect = async () => {
     if (!spotifyClientId.trim()) return;
-    setStatusMsg("Opening browser…");
+    setStatus({ on: "spotify", text: "Opening browser…" });
     try {
       await startSpotifyQueueOAuth(spotifyClientId.trim());
     } catch {
-      setStatusMsg("Couldn’t connect Spotify. Check your Client ID.");
+      setStatus({ on: "spotify", text: "Couldn’t connect Spotify. Check your Client ID.", error: true });
       return;
     }
-    setTimeout(() => setStatusMsg(null), 2000);
+    setTimeout(() => setStatus(null), 2000);
   };
 
   const handleSaveFishKey = async () => {
@@ -104,7 +132,7 @@ export function SettingsModal({
       await updateSettings({ fishApiKey: key });
       setFishKey("");
     } catch {
-      setStatusMsg("Couldn’t save the Fish Audio key. Try again.");
+      setStatus({ on: "fish", text: "Couldn’t save the Fish Audio key. Try again.", error: true });
       return;
     }
     await checkFish();
@@ -120,179 +148,210 @@ export function SettingsModal({
     }
   };
 
+  const statusFor = (on: Connection) =>
+    status?.on === on ? (
+      status.error ? (
+        <FieldError>{status.text}</FieldError>
+      ) : (
+        <FieldDescription role="status">{status.text}</FieldDescription>
+      )
+    ) : null;
+
   return (
-    <div className="ll-side-view ll-settings-page" role="dialog" aria-label="Settings">
-      <div className="ll-settings-head">
-        <h2 className="ll-page-title">Settings</h2>
-        <button className="ll-icon-btn" onClick={onClose} aria-label="Close settings">
-          <X size={14} />
-        </button>
-      </div>
+    <section role="dialog" aria-labelledby={`${ids}-title`} className="flex min-h-0 flex-1 flex-col gap-6">
+      <CardHeader>
+        <CardTitle>
+          <h2 id={`${ids}-title`}>Settings</h2>
+        </CardTitle>
+        <CardAction>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close settings">
+            <Icon name="x" />
+          </Button>
+        </CardAction>
+      </CardHeader>
 
-      {/* Sound: the one thing you come back to adjust */}
-      <div className="settings-section">
-        <div className="ll-section-label">Sound</div>
-        <div className="settings-row">
-          <span className="ll-settings-item">
-            Music volume during stories
-            <span className="ll-settings-value">{duckPct >= 100 ? "Full" : `${duckPct}%`}</span>
-          </span>
-          <input
-            type="range"
-            className="ll-range"
-            aria-label="Music volume during stories"
-            min={0.2}
-            max={1.0}
-            step={0.05}
-            value={settings.duckingRatio}
-            onChange={(e) => void updateSettings({ duckingRatio: Number(e.target.value) })}
-          />
-        </div>
-      </div>
-
-      {/* Connections: set once, in the same order as onboarding (least setup effort first):
-          ChatGPT writes the story, Fish reads it, Spotify readies it before the song. */}
-      <div className="settings-section">
-        <div className="ll-section-label">Connections</div>
-
-        <div className="settings-row">
-          <div className="ll-settings-item">
-            <strong>ChatGPT</strong>
-            <span className="ll-hint">
-              {settings.chatGptSignedIn
-                ? `✓ ${settings.chatGptEmail ?? "Signed in"}`
-                : "Finds each song’s story"}
-            </span>
-          </div>
-          {settings.chatGptSignedIn ? (
-            <button className="ll-seg-btn" onClick={() => void signOutChatGpt()}>
-              Sign out
-            </button>
-          ) : (
-            <button className="ll-listen-btn small" onClick={() => void handleChatGptLogin()}>
-              Sign in
-            </button>
-          )}
-        </div>
-
-        <div className="settings-row">
-          <div className="ll-settings-item">
-            <strong>Fish Audio</strong>
-            <span className="ll-hint">
-              {settings.hasFishApiKey ? "✓ Connected" : "The voice that reads each story"}
-            </span>
-          </div>
-          {settings.hasFishApiKey ? (
-            <button className="ll-seg-btn" onClick={() => void updateSettings({ fishApiKey: null })}>
-              Remove
-            </button>
-          ) : (
-            <button
-              className="ll-seg-btn"
-              onClick={() => void openExternalUrl(FISH_API_KEYS_URL)}
-            >
-              Get key
-            </button>
-          )}
-        </div>
-        {!settings.hasFishApiKey && (
-          <div className="ll-settings-form">
-            <input
-              className="ll-ask-input small"
-              type="password"
-              value={fishKey}
-              onChange={(e) => setFishKey(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void handleSaveFishKey();
-              }}
-              placeholder="Paste Fish Audio API key"
-              aria-label="Fish Audio API key"
-            />
-            <button
-              className="ll-listen-btn small"
-              disabled={!fishKey.trim()}
-              onClick={() => void handleSaveFishKey()}
-            >
-              Save
-            </button>
-          </div>
-        )}
-
-        <div className="settings-row">
-          <div className="ll-settings-item">
-            <strong>Spotify</strong>
-            <span className="ll-hint">
-              {settings.spotifyQueueConnected ? "✓ Connected" : "Has each story ready before the song"}
-            </span>
-          </div>
-          {settings.spotifyQueueConnected ? (
-            <button className="ll-seg-btn" onClick={() => void disconnectSpotifyQueue()}>
-              Disconnect
-            </button>
-          ) : (
-            <button className="ll-seg-btn" onClick={() => setSpotifyExpanded((v) => !v)}>
-              {spotifyExpanded ? "Cancel" : "Connect"}
-            </button>
-          )}
-        </div>
-
-        {spotifyExpanded && !settings.spotifyQueueConnected && (
-          <div className="ll-guide-box">
-            <div>
-              <strong>1.</strong> Open{" "}
-              <a
-                href={SPOTIFY_DASHBOARD_URL}
-                className="ll-step-link"
-                onClick={(e) => {
-                  e.preventDefault();
-                  void openExternalUrl(SPOTIFY_DASHBOARD_URL);
-                }}
-              >
-                Spotify Developer Dashboard ↗
-              </a>{" "}
-              and click <strong>Create app</strong>. Any name and description will do.
-            </div>
-
-            <div>
-              <strong>2.</strong> Paste this into <strong>Redirect URIs</strong>, tick{" "}
-              <strong>Web API</strong>, then <strong>Save</strong>:
-              <div className="ll-redirect-row">
-                <span className="ll-redirect-uri">{SPOTIFY_REDIRECT_URI}</span>
-                <button
-                  className="ll-icon-btn small"
-                  onClick={() => void handleCopyRedirect()}
-                  title={copiedRedirect ? "Copied" : "Copy Redirect URI"}
-                  aria-label={copiedRedirect ? "Copied Redirect URI" : "Copy Redirect URI"}
-                >
-                  {copiedRedirect ? <Check size={12} /> : <Copy size={12} />}
-                </button>
+      <ScrollArea className="min-h-0 flex-1">
+      <CardContent className="pb-1">
+        <FieldGroup>
+          {/* Sound: the one thing you come back to adjust */}
+          <FieldSet>
+            <FieldLegend>Sound</FieldLegend>
+            <Field>
+              <div className="flex items-baseline justify-between gap-3">
+                <FieldLabel id={`${ids}-duck`}>Music volume during stories</FieldLabel>
+                <span className="ll-num text-sm text-muted-foreground">
+                  {duckPct >= 100 ? "Full" : `${duckPct}%`}
+                </span>
               </div>
-            </div>
+              <Slider
+                aria-labelledby={`${ids}-duck`}
+                min={0.2}
+                max={1.0}
+                step={0.05}
+                value={[settings.duckingRatio]}
+                onValueChange={([v]) => void updateSettings({ duckingRatio: v })}
+              />
+            </Field>
+          </FieldSet>
 
-            <div>
-              <strong>3.</strong> Copy your <strong>Client ID</strong> from the app’s Settings and
-              paste below:
-              <div className="ll-settings-form">
-                <input
-                  className="ll-ask-input small"
-                  value={spotifyClientId}
-                  onChange={(e) => setSpotifyClientId(e.target.value)}
-                  placeholder="Client ID"
-                />
-                <button
-                  className="ll-listen-btn small"
-                  disabled={!spotifyClientId.trim()}
-                  onClick={() => void handleSpotifyConnect()}
-                >
-                  Connect
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+          <Separator variant="dashed" />
 
-      {statusMsg && <div className="ll-hint ll-settings-status">{statusMsg}</div>}
-    </div>
+          {/* Connections: set once, in the same order as onboarding (least setup effort first):
+              ChatGPT writes the story, Fish reads it, Spotify readies it before the song. */}
+          <FieldSet>
+            <FieldLegend>Connections</FieldLegend>
+            <FieldGroup className="gap-5">
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldTitle>ChatGPT</FieldTitle>
+                  <FieldDescription>
+                    {settings.chatGptSignedIn
+                      ? `✓ ${settings.chatGptEmail ?? "Signed in"}`
+                      : "Finds each song’s story"}
+                  </FieldDescription>
+                  {statusFor("chatgpt")}
+                </FieldContent>
+                {settings.chatGptSignedIn ? (
+                  <Button variant="outline" size="sm" onClick={() => void signOutChatGpt()}>
+                    Sign out
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => void handleChatGptLogin()}>
+                    Sign in
+                  </Button>
+                )}
+              </Field>
+
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldTitle>Fish Audio</FieldTitle>
+                  <FieldDescription>
+                    {settings.hasFishApiKey ? "✓ Connected" : "The voice that reads each story"}
+                  </FieldDescription>
+                  {settings.hasFishApiKey && statusFor("fish")}
+                </FieldContent>
+                {settings.hasFishApiKey ? (
+                  <Button variant="outline" size="sm" onClick={() => void updateSettings({ fishApiKey: null })}>
+                    Remove
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => void openExternalUrl(FISH_API_KEYS_URL)}>
+                    Get key
+                    <Icon name="external-link" />
+                  </Button>
+                )}
+              </Field>
+              {!settings.hasFishApiKey && (
+                <Field>
+                  <FieldLabel htmlFor={`${ids}-fish`}>API key</FieldLabel>
+                  <div className="flex gap-2">
+                    <Input
+                      id={`${ids}-fish`}
+                      type="password"
+                      value={fishKey}
+                      onChange={(e) => setFishKey(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void handleSaveFishKey();
+                      }}
+                      aria-invalid={status?.on === "fish" && status.error ? true : undefined}
+                    />
+                    <Button variant="outline" disabled={!fishKey.trim()} onClick={() => void handleSaveFishKey()}>
+                      Save
+                    </Button>
+                  </div>
+                  {statusFor("fish")}
+                </Field>
+              )}
+
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldTitle>Spotify</FieldTitle>
+                  <FieldDescription>
+                    {settings.spotifyQueueConnected ? "✓ Connected" : "Has each story ready before the song"}
+                  </FieldDescription>
+                  {!spotifyExpanded && statusFor("spotify")}
+                </FieldContent>
+                {settings.spotifyQueueConnected ? (
+                  <Button variant="outline" size="sm" onClick={() => void disconnectSpotifyQueue()}>
+                    Disconnect
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => setSpotifyExpanded((v) => !v)}>
+                    {spotifyExpanded ? "Cancel" : "Connect"}
+                  </Button>
+                )}
+              </Field>
+
+              {spotifyExpanded && !settings.spotifyQueueConnected && (
+                <ol className="grid list-decimal gap-4 ps-5 marker:font-bold">
+                  <li>
+                    Open{" "}
+                    <a
+                      href={SPOTIFY_DASHBOARD_URL}
+                      className="text-link underline underline-offset-2 hover:text-link-hover"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        void openExternalUrl(SPOTIFY_DASHBOARD_URL);
+                      }}
+                    >
+                      Spotify Developer Dashboard ↗
+                    </a>{" "}
+                    and click <strong>Create app</strong>. Any name and description will do.
+                  </li>
+                  <li className="space-y-2">
+                    <span>
+                      Paste this into <strong>Redirect URIs</strong>, tick <strong>Web API</strong>, then{" "}
+                      <strong>Save</strong>:
+                    </span>
+                    <InputGroup>
+                      <InputGroupInput
+                        readOnly
+                        value={SPOTIFY_REDIRECT_URI}
+                        aria-label="Redirect URI"
+                        className="font-mono text-sm"
+                      />
+                      <InputGroupAddon align="inline-end">
+                        <InputGroupButton
+                          size="icon-xs"
+                          onClick={() => void handleCopyRedirect()}
+                          aria-label={copiedRedirect ? "Copied Redirect URI" : "Copy Redirect URI"}
+                        >
+                          <Icon name={copiedRedirect ? "check" : "copy"} />
+                        </InputGroupButton>
+                      </InputGroupAddon>
+                    </InputGroup>
+                  </li>
+                  <li>
+                    <Field>
+                      <FieldLabel htmlFor={`${ids}-client`} className="font-normal">
+                        Copy your Client ID from the app’s Settings and paste it here:
+                      </FieldLabel>
+                      <div className="flex gap-2">
+                        <Input
+                          id={`${ids}-client`}
+                          value={spotifyClientId}
+                          onChange={(e) => setSpotifyClientId(e.target.value)}
+                          placeholder="Client ID"
+                          aria-invalid={status?.on === "spotify" && status.error ? true : undefined}
+                        />
+                        <Button
+                          variant="outline"
+                          disabled={!spotifyClientId.trim()}
+                          onClick={() => void handleSpotifyConnect()}
+                        >
+                          Connect
+                        </Button>
+                      </div>
+                      {statusFor("spotify")}
+                    </Field>
+                  </li>
+                </ol>
+              )}
+            </FieldGroup>
+          </FieldSet>
+        </FieldGroup>
+      </CardContent>
+      </ScrollArea>
+    </section>
   );
 }

@@ -1,0 +1,48 @@
+/* What Liner Notes draws itself; everything else comes from the Looseleaf theme in globals.css. */
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* The always-on-top pin, drawn in the library's inks. */
+.ll-pin-svg {
+  overflow: visible;
+  pointer-events: none;
+}
+.ll-pin-shadow {
+  fill: var(--ll-pencil-mark);
+}
+.ll-pin-needle {
+  stroke: var(--ll-ink);
+}
+.ll-pin-body,
+.ll-pin-cap {
+  fill: var(--ll-marker);
+  stroke: var(--ll-ink);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+.ll-pin-glint {
+  fill: var(--ll-paper);
+  opacity: 0.6;
+}
+.ll-pin-hole {
+  fill: var(--ll-pencil);
+}
+.ll-pin-ghost {
+  fill: none;
+  stroke: var(--ll-pencil);
+  stroke-width: 1.4;
+  stroke-dasharray: 2.5 2.5;
+}
+
+/* While a story is read aloud, the clause being spoken stays dark. */
+.ll-sent {
+  transition: opacity var(--ll-dur-fade) var(--ll-ease-out);
+}
+.ll-sent.dimmed {
+  opacity: 0.36;
+}

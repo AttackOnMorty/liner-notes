@@ -9,14 +9,28 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import {
-  ArrowLeft,
-  AudioLines,
-  MessageSquare,
-  RefreshCw,
-  Settings,
-  Square,
-} from "lucide-react";
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Highlight } from "@/components/ui/highlight";
+import { Icon } from "@/components/ui/icon";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Message, MessageContent, MessageFooter, MessageGroup } from "@/components/ui/message";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { P } from "@/components/ui/typography";
+import { cn } from "@/lib/utils";
 import type { RadioSnapshot, SentenceTiming } from "../../shared/types";
 import {
   allowSpotifyPrompt,
@@ -228,7 +242,7 @@ function renderSliceWithHighlight(
   return (
     <>
       {slice.text.slice(0, localStart)}
-      <span className="ll-hl">{slice.text.slice(localStart, localEnd)}</span>
+      <Highlight>{slice.text.slice(localStart, localEnd)}</Highlight>
       {slice.text.slice(localEnd)}
     </>
   );
@@ -302,7 +316,7 @@ const SpeakingCountdown = memo(function SpeakingCountdown({
   const label = voiceBusy
     ? formatClock(isSpeaking && startedAtMs ? shownSec : Math.ceil(durationSec))
     : formatClock(durationSec);
-  return <span className="ll-note-play-time">{label}</span>;
+  return <span className="ll-num font-normal">{label}</span>;
 });
 
 interface SpotlightScriptProps {
@@ -335,7 +349,7 @@ const SpotlightScript = memo(function SpotlightScript({
       ) : (
         <>
           {script.slice(0, hlStart)}
-          <span className="ll-hl">{script.slice(hlStart, hlEnd)}</span>
+          <Highlight>{script.slice(hlStart, hlEnd)}</Highlight>
           {script.slice(hlEnd)}
         </>
       );
@@ -411,7 +425,7 @@ function renderRichText(text: string): React.ReactNode {
       <a
         key={`${match.index}-${url}`}
         href={url}
-        className="ll-inline-link"
+        className="text-link underline underline-offset-2 hover:text-link-hover"
         onClick={(e) => {
           e.preventDefault();
           void openExternalUrl(url);
@@ -471,7 +485,7 @@ export function App() {
   }, []);
 
   const chatInputRef = useRef<HTMLInputElement | null>(null);
-  const chatThreadRef = useRef<HTMLDivElement | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const liveNoteId = snapshot?.currentNote?.id ?? null;
   useEffect(() => {
@@ -559,9 +573,7 @@ export function App() {
   }, [activeTrackId]);
 
   useEffect(() => {
-    if (chatThreadRef.current) {
-      chatThreadRef.current.scrollTop = chatThreadRef.current.scrollHeight;
-    }
+    chatEndRef.current?.scrollIntoView({ block: "end" });
   }, [snapshot?.chatMessages.length, cardSide, pendingQuestion]);
 
   const isSpeakingCurrentNote = Boolean(
@@ -603,23 +615,40 @@ export function App() {
     return userCount || Math.ceil(chatMessagesForMemo.length / 2);
   }, [chatMessagesForMemo]);
 
+
+  /** The desk around the card. macOS draws its window buttons in the top-left corner,
+   *  so the toolbar starts after them, and the whole strip drags the window. */
+  const desk = (card: React.ReactNode, tools?: React.ReactNode) => (
+    <div className="ll-desk flex h-full flex-col gap-1 px-3 pb-3">
+      <header data-tauri-drag-region className="flex h-11 shrink-0 items-center justify-between gap-2 ps-[72px]">
+        <span data-tauri-drag-region className="font-script text-xl leading-none font-bold">
+          Liner Notes
+        </span>
+        <div className="flex items-center gap-1">{tools}</div>
+      </header>
+      {card}
+    </div>
+  );
+
   if (!snapshot) {
-    return (
-      <div className="ll-window">
-        <div className="ll-drag-strip" data-tauri-drag-region />
-        <div className="ll-stack-wrap">
-          <div className="ll-paper-card ll-loading-card">
-            <span className="ll-hint">
-              {daemonOnline ? "Starting Liner Notes…" : "Couldn’t reach Liner Notes."}
-            </span>
-            {!daemonOnline && (
-              <button className="ll-seg-btn" onClick={loadSnapshotNow}>
+    return desk(
+      <Card className="min-h-0 flex-1">
+        <CardContent className="grid flex-1 place-content-center justify-items-center gap-4 text-muted-foreground">
+          {daemonOnline ? (
+            <p className="flex items-center gap-2">
+              <Spinner />
+              Starting Liner Notes…
+            </p>
+          ) : (
+            <>
+              <p>Couldn’t reach Liner Notes.</p>
+              <Button variant="outline" onClick={loadSnapshotNow}>
                 Retry
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+              </Button>
+            </>
+          )}
+        </CardContent>
+      </Card>
     );
   }
 
@@ -689,46 +718,82 @@ export function App() {
     }
   };
 
-  const openSettings = () => setSettingsOpen(true);
+  const sourceLinks = (sources: Array<{ label: string; title: string; url?: string }>) =>
+    sources.map((src, idx) => (
+      <React.Fragment key={idx}>
+        {idx > 0 && <span aria-hidden="true">·</span>}
+        {src.url ? (
+          <a
+            href={src.url}
+            title={src.title}
+            className="underline underline-offset-2 hover:text-link-hover"
+            onClick={(e) => {
+              e.preventDefault();
+              if (src.url) void openExternalUrl(src.url);
+            }}
+          >
+            {src.label} ↗
+          </a>
+        ) : (
+          <span>{src.label}</span>
+        )}
+      </React.Fragment>
+    ));
 
-  const renderSourcesRow = () => (
-    <footer className="ll-card-footer">
-      <div className="ll-sources">
-        {researchProgress ? null : uniqueSources.length > 0 ? (
-          uniqueSources.map((src, idx) => (
-            <React.Fragment key={idx}>
-              {idx > 0 && <span className="ll-source-sep" aria-hidden="true">·</span>}
-              {src.url ? (
-                <a
-                  href={src.url}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    if (src.url) void openExternalUrl(src.url);
-                  }}
-                  className="ll-source-link"
-                  title={src.fullLabel}
-                >
-                  <span className="ll-source-text">{src.label}</span>
-                  <span className="ll-source-arrow" aria-hidden="true">↗</span>
-                </a>
-              ) : (
-                <span className="ll-source-text">{src.label}</span>
-              )}
-            </React.Fragment>
-          ))
-        ) : null}
-      </div>
+  const errorAlert = (text: string | null | undefined) =>
+    text ? (
+      <Alert variant="destructive">
+        <Icon name="circle-alert" />
+        <AlertDescription>{text}</AlertDescription>
+      </Alert>
+    ) : null;
 
-      <button
-        className="ll-pencil-icon"
-        onClick={() => void handleRefresh()}
-        disabled={Boolean(researchProgress) || refreshing}
-        title="Look this song up again"
-        aria-label="Look this song up again"
-      >
-        <RefreshCw size={12.5} className={refreshing ? "ll-spinning" : ""} />
-      </button>
-    </footer>
+  // Shown on every view of the card: the app lost its core, or the last action failed.
+  const banners = (
+    <>
+      {!daemonOnline && (
+        <Alert>
+          <Spinner />
+          <AlertDescription>Reconnecting to Liner Notes…</AlertDescription>
+        </Alert>
+      )}
+      {errorAlert(snapshot.lastError)}
+    </>
+  );
+
+  const askForm = (placeholder: string, showThreadButton: boolean) => (
+    <CardFooter>
+      <form onSubmit={handleChatSubmit} className="w-full">
+        <InputGroup>
+          <InputGroupInput
+            ref={chatInputRef}
+            value={chatInput}
+            onChange={(e) => setChatInput(e.target.value)}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            disabled={chatBusy || !currentNote}
+          />
+          {showThreadButton && qaTurnCount > 0 && chatInput.trim().length === 0 && (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                onClick={() => setCardSide("back")}
+                aria-label={qaTurnCount === 1 ? "Open 1 follow-up Q&A" : `Open ${qaTurnCount} follow-up Q&As`}
+              >
+                <Icon name="message-square" />
+                <span className="ll-num">{qaTurnCount}</span>
+              </InputGroupButton>
+            </InputGroupAddon>
+          )}
+          {chatInput.trim().length > 0 && (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton type="submit" variant="default" disabled={chatBusy}>
+                Ask
+              </InputGroupButton>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
+      </form>
+    </CardFooter>
   );
 
   const noteDurationSec = ducking.speakingDurationSec ?? currentNote?.audioDurationSec;
@@ -736,127 +801,123 @@ export function App() {
   const showCoverImage =
     Boolean(displayTrack?.artworkUrl) && displayTrack?.artworkUrl !== brokenCoverUrl;
 
-  return (
-    <div className="ll-window">
-      <div className="ll-drag-strip" data-tauri-drag-region />
+  const tools = (
+    <>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setPinned((prev) => !prev)}
+            aria-label="Keep on top"
+            aria-pressed={pinned}
+          >
+            {pinned ? PINNED_SVG : UNPINNED_SVG}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{pinned ? "Kept on top" : "Keep on top"}</TooltipContent>
+      </Tooltip>
+      {!settingsOpen && !onboardingStep && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setSettingsOpen(true)}
+              onMouseEnter={() => void loadSettingsModal()}
+              onFocus={() => void loadSettingsModal()}
+              aria-label="Settings"
+            >
+              <Icon name="settings" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Settings</TooltipContent>
+        </Tooltip>
+      )}
+    </>
+  );
 
-      <div className="ll-stack-wrap">
-        <button
-          type="button"
-          className={`ll-edge-pin ${pinned ? "pinned" : "unpinned"}`}
-          onClick={() => setPinned((prev) => !prev)}
-          title={pinned ? "Pinned on top — click to unpin" : "Pin card on top"}
-          aria-label={pinned ? "Unpin card from top" : "Pin card on top"}
-          aria-pressed={pinned}
-        >
-          {pinned ? PINNED_SVG : UNPINNED_SVG}
-        </button>
-
-        <main className="ll-paper-card">
-          {settingsOpen ? (
-            <Suspense fallback={null}>
-              <SettingsModal
-                settings={settings}
-                onClose={closeSettings}
-              />
-            </Suspense>
-          ) : onboardingStep ? (
-            <Onboarding
-              snapshot={snapshot}
-              initialStep={onboardingStep}
-              onClose={closeOnboarding}
-            />
-          ) : (
-          <>
-            {/* 1. Top Utility Header (draggable) */}
-            <header className="ll-topbar" data-tauri-drag-region>
-              <span className="ll-brand" data-tauri-drag-region>
-                Liner Notes
-              </span>
-
-              <div className="ll-top-controls">
-                <button
-                  type="button"
-                  className="ll-icon-btn"
-                  onClick={openSettings}
-                  onMouseEnter={() => {
-                    void loadSettingsModal();
-                  }}
-                  onFocus={() => {
-                    void loadSettingsModal();
-                  }}
-                  title="Settings"
-                  aria-label="Settings"
-                >
-                  <Settings size={14} />
-                </button>
-              </div>
-            </header>
-
-            {!daemonOnline && (
-              <div className="ll-reconnect-strip" role="status">
-                Reconnecting to Liner Notes…
-              </div>
-            )}
-
-            {/* Shared Error Banner (visible across Onboarding, Waiting, Front, and Back) */}
-            {snapshot.lastError && (
-              <div className="ll-error-banner" role="alert">
-                {snapshot.lastError}
-              </div>
-            )}
-
-            {/* MAIN BODY: Onboarding | Waiting | Looseleaf 3×5 Index Card */}
-            {needsSetup ? (
-              <section className="ll-onboarding">
-                <div className="ll-onboarding-head">
-                  <h1 className="ll-page-title">Finish setting up</h1>
-                  <div className="ll-onboarding-lede">
-                    {firstMissingStep === "chatgpt"
-                      ? "Sign in with ChatGPT so Liner Notes can look up each song’s story."
-                      : firstMissingStep === "fish"
-                        ? "Connect Fish Audio so Liner Notes can read each story aloud."
-                        : "Connect your Spotify queue so each story is ready as the song starts."}
-                  </div>
-                </div>
-                <div>
-                  <button
-                    className="ll-listen-btn"
-                    onClick={() => firstMissingStep && setOnboardingStep(firstMissingStep)}
-                  >
-                    Continue setup
-                  </button>
-                </div>
-              </section>
-            ) : !displayTrack ? (
-              <section className="ll-waiting">
-                <h1 className="ll-page-title">Waiting for Spotify</h1>
-                <div className="ll-waiting-text">
-                  {spotify.running
-                    ? "Press play in Spotify — the story will appear here."
-                    : "Open Spotify and play a song to begin."}
-                </div>
-              </section>
-            ) : cardSide === "back" ? (
-              /* BACK OF INDEX CARD: Full-height Ruled Q&A Sheet */
-              <div key="back" className="ll-side-view">
-                <div className="ll-back-header">
-                  <button
-                    className="ll-back-btn"
-                    onClick={() => setCardSide("front")}
-                  >
-                    <ArrowLeft size={14} />
-                    Back to note
-                  </button>
-                  <span className="ll-back-track">
-                    {cleanDisplayMeta(displayTrack.name)} · {displayTrack.artist}
-                  </span>
-                </div>
-
-                <div className="ll-chat-full" ref={chatThreadRef}>
-                  {chatMessages.map((msg) => (
-                    <div key={msg.id} className={`ll-bubble ${msg.role}`}>
-                      <div>
+  let card: React.ReactNode;
+  if (settingsOpen) {
+    card = (
+      <Card className="min-h-0 flex-1">
+        <Suspense fallback={null}>
+          <SettingsModal settings={settings} onClose={closeSettings} />
+        </Suspense>
+      </Card>
+    );
+  } else if (onboardingStep) {
+    card = (
+      <Card className="min-h-0 flex-1">
+        <Onboarding snapshot={snapshot} initialStep={onboardingStep} onClose={closeOnboarding} />
+      </Card>
+    );
+  } else if (needsSetup) {
+    card = (
+      <Card className="min-h-0 flex-1">
+        <CardHeader>
+          <CardTitle>
+            <h1>Finish setting up</h1>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-1 flex-col gap-4">
+          {banners}
+          <p>
+            {firstMissingStep === "chatgpt"
+              ? "Sign in with ChatGPT so Liner Notes can look up each song’s story."
+              : firstMissingStep === "fish"
+                ? "Connect Fish Audio so Liner Notes can read each story aloud."
+                : "Connect your Spotify queue so each story is ready as the song starts."}
+          </p>
+        </CardContent>
+        <CardFooter className="justify-end">
+          <Button onClick={() => firstMissingStep && setOnboardingStep(firstMissingStep)}>
+            Continue setup
+          </Button>
+        </CardFooter>
+      </Card>
+    );
+  } else if (!displayTrack) {
+    card = (
+      <Card className="min-h-0 flex-1">
+        <CardHeader>
+          <CardTitle>
+            <h1>Waiting for Spotify</h1>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {banners}
+          <p>
+            {spotify.running
+              ? "Press play in Spotify — the story will appear here."
+              : "Open Spotify and play a song to begin."}
+          </p>
+        </CardContent>
+      </Card>
+    );
+  } else if (cardSide === "back") {
+    card = (
+      <Card key="back" className="min-h-0 flex-1">
+        <CardHeader>
+          <div>
+            <Button variant="ghost" size="sm" className="-ms-3" onClick={() => setCardSide("front")}>
+              <Icon name="arrow-left" />
+              Back to note
+            </Button>
+          </div>
+          <CardDescription className="truncate">
+            {cleanDisplayMeta(displayTrack.name)} · {displayTrack.artist}
+          </CardDescription>
+        </CardHeader>
+        <ScrollArea className="min-h-0 flex-1">
+          <CardContent className="flex flex-col gap-4 py-1">
+            {banners}
+            <MessageGroup>
+              {chatMessages.map((msg) => (
+                <Message key={msg.id} align={msg.role === "user" ? "end" : "start"}>
+                  <MessageContent>
+                    <Bubble variant={msg.role === "user" ? "default" : "muted"}>
+                      <BubbleContent>
                         {msg.role === "assistant"
                           ? renderRichText(
                               msg.sources && msg.sources.length > 0
@@ -864,213 +925,155 @@ export function App() {
                                 : msg.content
                             )
                           : msg.content}
-                      </div>
-                      {msg.role === "assistant" && msg.sources && msg.sources.length > 0 && (
-                        <div className="ll-bubble-sources">
-                          {msg.sources.slice(0, 3).map((src, idx) => (
-                            <React.Fragment key={idx}>
-                              {idx > 0 && <span className="ll-source-sep" aria-hidden="true">·</span>}
-                              {src.url ? (
-                                <a
-                                  href={src.url}
-                                  className="ll-source-link"
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    if (src.url) void openExternalUrl(src.url);
-                                  }}
-                                  title={src.label}
-                                >
-                                  <span className="ll-source-text">
-                                    {formatShortSourceLabel(src.label, src.url)}
-                                  </span>
-                                  <span className="ll-source-arrow" aria-hidden="true">↗</span>
-                                </a>
-                              ) : (
-                                <span className="ll-source-text">{formatShortSourceLabel(src.label)}</span>
-                              )}
-                            </React.Fragment>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-
-                  {pendingQuestion &&
-                    !chatMessages.some(
-                      (m) => m.role === "user" && m.content === pendingQuestion
-                    ) && (
-                      <div className="ll-bubble user">{pendingQuestion}</div>
+                      </BubbleContent>
+                    </Bubble>
+                    {msg.role === "assistant" && msg.sources && msg.sources.length > 0 && (
+                      <MessageFooter className="flex-wrap">
+                        {sourceLinks(
+                          msg.sources.slice(0, 3).map((src) => ({
+                            label: formatShortSourceLabel(src.label, src.url),
+                            title: src.label,
+                            url: src.url,
+                          }))
+                        )}
+                      </MessageFooter>
                     )}
+                  </MessageContent>
+                </Message>
+              ))}
 
-                  {chatBusy && (
-                    <div className="ll-hint ll-chat-pending">
-                      Looking that up…
-                    </div>
-                  )}
+              {pendingQuestion &&
+                !chatMessages.some((m) => m.role === "user" && m.content === pendingQuestion) && (
+                  <Message align="end">
+                    <MessageContent>
+                      <Bubble variant="default">
+                        <BubbleContent>{pendingQuestion}</BubbleContent>
+                      </Bubble>
+                    </MessageContent>
+                  </Message>
+                )}
 
-                  {chatError && (
-                    <div className="ll-error-banner" role="alert">
-                      {chatError}
-                    </div>
-                  )}
-                </div>
+              {chatBusy && (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Spinner />
+                  Looking that up…
+                </p>
+              )}
+            </MessageGroup>
+            {errorAlert(chatError)}
+            <div ref={chatEndRef} />
+          </CardContent>
+        </ScrollArea>
+        {askForm("Ask a follow-up…", false)}
+      </Card>
+    );
+  } else {
+    card = (
+      <Card key="front" className="min-h-0 flex-1">
+        <CardHeader>
+          <CardTitle className="text-balance">{cleanDisplayMeta(displayTrack.name)}</CardTitle>
+          <CardDescription>
+            {displayTrack.artist}
+            {displayTrack.album ? ` · ${cleanDisplayMeta(displayTrack.album)}` : ""}
+            {displayTrack.year ? ` (${displayTrack.year})` : ""}
+          </CardDescription>
+          <CardAction>
+            <div className="grid size-14 place-items-center overflow-hidden rounded-sm bg-paper-shade text-muted-foreground">
+              {showCoverImage ? (
+                <img
+                  src={displayTrack.artworkUrl}
+                  alt=""
+                  className="size-full object-cover"
+                  onError={() => setBrokenCoverUrl(displayTrack.artworkUrl ?? null)}
+                />
+              ) : (
+                <span className="ll-num text-sm">{displayTrack.year ?? "♪"}</span>
+              )}
+            </div>
+          </CardAction>
+        </CardHeader>
 
-                <section className="ll-ask-section">
-                  <form onSubmit={handleChatSubmit} className="ll-ask-form">
-                    <input
-                      ref={chatInputRef}
-                      className="ll-ask-input"
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      placeholder="Ask a follow-up…"
-                      disabled={chatBusy || !currentNote}
-                    />
-                    {chatInput.trim().length > 0 && (
-                      <button type="submit" className="ll-ask-send" disabled={chatBusy}>
-                        {chatBusy ? "…" : "Ask"}
-                      </button>
-                    )}
-                  </form>
-                </section>
+        <ScrollArea className="min-h-0 flex-1">
+          <CardContent className="flex flex-col gap-4 pt-1 pb-2">
+            {banners}
+            {researchProgress ? (
+              <div className="grid gap-3" aria-busy="true">
+                <p className="text-sm text-muted-foreground">
+                  {researchProgress.phase === "voicing" ? "Preparing voice…" : "Looking up the story…"}
+                </p>
+                <Skeleton className="h-4 w-[92%]" />
+                <Skeleton className="h-4 w-[84%]" />
+                <Skeleton className="h-4 w-[66%]" />
               </div>
-            ) : (
-              /* FRONT OF INDEX CARD: Liner Note */
-              <div key="front" className="ll-side-view">
-                {/* 2. CardHeader + CardAction */}
-                <section className="ll-card-header">
-                  <div className="ll-track-identity">
-                    <div className="ll-cover">
-                      {showCoverImage ? (
-                        <img
-                          src={displayTrack.artworkUrl}
-                          alt=""
-                          onError={() => setBrokenCoverUrl(displayTrack.artworkUrl ?? null)}
-                        />
-                      ) : (
-                        <span>{displayTrack.year ?? "♪"}</span>
-                      )}
-                    </div>
-                    <div className="ll-track-meta">
-                      <div className="ll-track-title">{cleanDisplayMeta(displayTrack.name)}</div>
-                      <div className="ll-track-sub">
-                        {displayTrack.artist}
-                        {displayTrack.album ? ` · ${cleanDisplayMeta(displayTrack.album)}` : ""}
-                        {displayTrack.year ? ` (${displayTrack.year})` : ""}
-                      </div>
-                    </div>
+            ) : currentNote ? (
+              currentNote.tier === "C" ? (
+                <p className="text-muted-foreground">
+                  No liner notes for this pressing — just letting it spin.
+                </p>
+              ) : (
+                <>
+                  <div>
+                    <Button
+                      size="sm"
+                      onClick={handlePrimaryListen}
+                      aria-label={voiceBusy ? "Stop reading the story" : "Hear this story"}
+                    >
+                      <Icon name={voiceBusy ? "square" : "audio-lines"} />
+                      {voiceBusy ? "Stop" : "Hear"}
+                      <SpeakingCountdown
+                        durationSec={noteDurationSec}
+                        voiceBusy={voiceBusy}
+                        isSpeaking={isSpeakingCurrentNote}
+                        startedAtMs={ducking.speakingStartedAtMs}
+                      />
+                    </Button>
                   </div>
-
-                </section>
-
-                {/* 3. Clean Editorial Reading Sheet (Left Red Quote Rail + Inline Citations) */}
-                <section className="ll-story-scroll">
-                  <div className="ll-story-rail">
-                    {researchProgress ? (
-                      <>
-                        <div className="ll-tier-note">
-                          {researchProgress.phase === "voicing"
-                            ? "Preparing voice…"
-                            : "Looking up the story…"}
-                        </div>
-                        <div className="ll-skeleton-row">
-                          <div className="research-skeleton-line" style={{ width: "92%" }} />
-                        </div>
-                        <div className="ll-skeleton-row">
-                          <div className="research-skeleton-line" style={{ width: "84%" }} />
-                        </div>
-                        <div className="ll-skeleton-row">
-                          <div className="research-skeleton-line" style={{ width: "66%" }} />
-                        </div>
-                      </>
-                    ) : currentNote ? (
-                      currentNote.tier === "C" ? (
-                        <div className="ll-empty-pressing">
-                          No liner notes for this pressing — just letting it spin.
-                        </div>
-                      ) : (
-                        <>
-                        <button
-                          type="button"
-                          className={`ll-note-play ${voiceBusy ? "speaking" : ""}`}
-                          onClick={handlePrimaryListen}
-                          aria-label={voiceBusy ? "Stop reading the story" : "Hear this story"}
-                        >
-                          {voiceBusy ? <Square size={10} /> : <AudioLines size={13} />}
-                          <span>{voiceBusy ? "Stop" : "Hear"}</span>
-                          <SpeakingCountdown
-                            durationSec={noteDurationSec}
-                            voiceBusy={voiceBusy}
-                            isSpeaking={isSpeakingCurrentNote}
-                            startedAtMs={ducking.speakingStartedAtMs}
-                          />
-                        </button>
-                        <div
-                          className={`ll-story-text ${soakNoteId === currentNote.id ? "ll-soak" : ""}`}
-                          onAnimationEnd={() => setSoakNoteId(null)}
-                        >
-                          <SpotlightScript
-                            script={currentNote.script}
-                            highlightPhrase={currentNote.highlightPhrase}
-                            isSpeaking={isSpeakingCurrentNote}
-                            startedAtMs={ducking.speakingStartedAtMs}
-                            exactTimings={ducking.sentenceTimings}
-                            totalDurationSec={noteDurationSec}
-                          />
-                        </div>
-                        </>
-                      )
-                    ) : null}
-
-                    {/* Citations stay attached directly beneath the text, even when window is stretched */}
-                    {renderSourcesRow()}
-                  </div>
-                </section>
-
-                {/* 4. Quiet 1-Line Bottom Ask Bar */}
-                <section className="ll-ask-section">
-                  <form onSubmit={handleChatSubmit} className="ll-ask-form">
-                    <input
-                      ref={chatInputRef}
-                      className="ll-ask-input"
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      placeholder="Ask about this song…"
-                      disabled={chatBusy || !currentNote}
+                  <P
+                    className={cn("[&:not(:first-child)]:mt-0", soakNoteId === currentNote.id && "animate-soak")}
+                    onAnimationEnd={() => setSoakNoteId(null)}
+                  >
+                    <SpotlightScript
+                      script={currentNote.script}
+                      highlightPhrase={currentNote.highlightPhrase}
+                      isSpeaking={isSpeakingCurrentNote}
+                      startedAtMs={ducking.speakingStartedAtMs}
+                      exactTimings={ducking.sentenceTimings}
+                      totalDurationSec={noteDurationSec}
                     />
-                    {qaTurnCount > 0 && chatInput.trim().length === 0 && (
-                      <button
-                        type="button"
-                        className="ll-chat-badge"
-                        onClick={() => setCardSide("back")}
-                        title={
-                          qaTurnCount === 1
-                            ? "1 follow-up Q&A — click to view"
-                            : `${qaTurnCount} follow-up Q&As — click to view`
-                        }
-                        aria-label={
-                          qaTurnCount === 1
-                            ? "Open 1 follow-up Q&A"
-                            : `Open ${qaTurnCount} follow-up Q&As`
-                        }
-                      >
-                        <MessageSquare size={12} />
-                        {qaTurnCount}
-                      </button>
-                    )}
-                    {chatInput.trim().length > 0 && (
-                      <button type="submit" className="ll-ask-send" disabled={chatBusy}>
-                        {chatBusy ? "…" : "Ask"}
-                      </button>
-                    )}
-                  </form>
-                </section>
-              </div>
-            )}
-          </>
-          )}
-        </main>
-      </div>
+                  </P>
+                </>
+              )
+            ) : null}
 
-    </div>
-  );
+            {/* Sources stay right under the story, with a way to look the song up again. */}
+            <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+              <p className="flex min-w-0 flex-wrap gap-x-2">
+                {researchProgress
+                  ? null
+                  : sourceLinks(uniqueSources.map((s) => ({ label: s.label, title: s.fullLabel, url: s.url })))}
+              </p>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => void handleRefresh()}
+                    disabled={Boolean(researchProgress) || refreshing}
+                    aria-label="Look this song up again"
+                  >
+                    {refreshing ? <Spinner /> : <Icon name="rotate-cw" />}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Look this song up again</TooltipContent>
+              </Tooltip>
+            </div>
+          </CardContent>
+        </ScrollArea>
+
+        {askForm("Ask about this song…", true)}
+      </Card>
+    );
+  }
+
+  return desk(<main className="flex min-h-0 flex-1 flex-col">{card}</main>, tools);
 }
