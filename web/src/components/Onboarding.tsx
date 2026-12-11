@@ -399,17 +399,13 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
               chatGptDone,
               `Signed in${settings.chatGptEmail ? ` as ${settings.chatGptEmail}` : ""}`
             )}
-            {!chatGptDone && chatGpt.phase === "idle" && !chatGpt.error && (
-              <div className="ll-hint">Sign in to continue.</div>
-            )}
           </>
         )}
 
         {step === "fish" && (
           <>
             <div className="ll-onboarding-lede">
-              Fish Audio reads each story aloud. You’ll need a Fish Audio account and an API key.
-              Skip it and stories show as text.
+              Fish Audio reads each story aloud. Skip it and stories show as text.
             </div>
             <div className="ll-guide-box">
               <div>
@@ -436,7 +432,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                         onKeyDown={(e) => {
                           if (e.key === "Enter") void handleSaveFishKey();
                         }}
-                        placeholder="Paste Fish Audio API key"
+                        placeholder="API key"
                         aria-label="Fish Audio API key"
                       />
                       <button
@@ -514,7 +510,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                       className="ll-ask-input small"
                       value={spotifyClientId}
                       onChange={(e) => setSpotifyClientId(e.target.value)}
-                      placeholder="Paste Spotify Client ID"
+                      placeholder="Client ID"
                       aria-label="Spotify Client ID"
                     />
                     <button
