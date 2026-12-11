@@ -176,6 +176,7 @@ function DemoCard({
           <div className="truncate text-lg font-bold">{cleanDisplayMeta(track.name)}</div>
           <div className="truncate text-sm text-muted-foreground">
             {track.artist}
+            {track.album ? ` · ${cleanDisplayMeta(track.album)}` : ""}
             {track.year ? ` (${track.year})` : ""}
           </div>
         </div>

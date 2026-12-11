@@ -13,7 +13,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -995,15 +994,10 @@ export function App() {
   } else {
     card = (
       <Card key="front" className="min-h-0 flex-1">
+        {/* Cover first, then title, as on the welcome sample and in music players. */}
         <CardHeader>
-          <CardTitle className="text-balance">{cleanDisplayMeta(displayTrack.name)}</CardTitle>
-          <CardDescription>
-            {displayTrack.artist}
-            {displayTrack.album ? ` · ${cleanDisplayMeta(displayTrack.album)}` : ""}
-            {displayTrack.year ? ` (${displayTrack.year})` : ""}
-          </CardDescription>
-          <CardAction>
-            <div className="grid size-14 place-items-center overflow-hidden rounded-sm bg-paper-shade text-muted-foreground">
+          <div className="flex items-start gap-4">
+            <div className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-sm bg-paper-shade text-muted-foreground">
               {showCoverImage ? (
                 <img
                   src={displayTrack.artworkUrl}
@@ -1015,7 +1009,15 @@ export function App() {
                 <span className="ll-num text-sm">{displayTrack.year ?? "♪"}</span>
               )}
             </div>
-          </CardAction>
+            <div className="grid min-w-0 gap-2">
+              <CardTitle className="text-balance">{cleanDisplayMeta(displayTrack.name)}</CardTitle>
+              <CardDescription>
+                {displayTrack.artist}
+                {displayTrack.album ? ` · ${cleanDisplayMeta(displayTrack.album)}` : ""}
+                {displayTrack.year ? ` (${displayTrack.year})` : ""}
+              </CardDescription>
+            </div>
+          </div>
         </CardHeader>
 
         {/* Keyed by song, so a new story starts at its top rather than where the last one was scrolled to. */}
