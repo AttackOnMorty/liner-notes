@@ -240,7 +240,7 @@ export function SettingsModal({
               <strong>1.</strong> Open{" "}
               <a
                 href={SPOTIFY_DASHBOARD_URL}
-                className="ll-source-link wide"
+                className="ll-step-link"
                 onClick={(e) => {
                   e.preventDefault();
                   void openExternalUrl(SPOTIFY_DASHBOARD_URL);
@@ -248,11 +248,12 @@ export function SettingsModal({
               >
                 Spotify Developer Dashboard ↗
               </a>{" "}
-              and click <strong>Create app</strong> (select <em>Web API</em>).
+              and click <strong>Create app</strong>. Any name and description will do.
             </div>
 
             <div>
-              <strong>2.</strong> Add this Redirect URI and save:
+              <strong>2.</strong> Paste this into <strong>Redirect URIs</strong>, tick{" "}
+              <strong>Web API</strong>, then <strong>Save</strong>:
               <div className="ll-redirect-row">
                 <span className="ll-redirect-uri">{SPOTIFY_REDIRECT_URI}</span>
                 <button
@@ -274,14 +275,14 @@ export function SettingsModal({
                   className="ll-ask-input small"
                   value={spotifyClientId}
                   onChange={(e) => setSpotifyClientId(e.target.value)}
-                  placeholder="Paste Spotify Client ID"
+                  placeholder="Client ID"
                 />
                 <button
                   className="ll-listen-btn small"
                   disabled={!spotifyClientId.trim()}
                   onClick={() => void handleSpotifyConnect()}
                 >
-                  Authorize
+                  Connect
                 </button>
               </div>
             </div>

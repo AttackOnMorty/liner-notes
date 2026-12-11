@@ -976,9 +976,6 @@
   font-size: 16px;
   line-height: 1.5;
 }
-.ll-onboard-sources {
-  margin-top: var(--ll-space-4);
-}
 .ll-onboard-action {
   align-self: flex-start;
 }
@@ -1083,8 +1080,17 @@
   height: var(--ll-hit-min);
   flex-shrink: 0;
 }
-.ll-source-link.wide {
-  max-width: none;
+/* A link the user has to follow to finish a step: always underlined, in blue ink. */
+.ll-step-link {
+  color: var(--ll-ink-you);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: rgba(44, 79, 158, 0.5);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.ll-step-link:hover {
+  text-decoration-color: currentColor;
 }
 .ll-redirect-row {
   margin-top: var(--ll-space-2);
