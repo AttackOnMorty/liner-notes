@@ -37,6 +37,8 @@ interface Status {
   on: Connection;
   text: string;
   error?: boolean;
+  /** A check passed: shown with the green check, like the setup steps. */
+  ok?: boolean;
 }
 
 interface SettingsModalProps {
@@ -84,7 +86,7 @@ export function SettingsModal({
     setStatus({ on: "fish", text: "Testing the voice…" });
     try {
       await testFishVoice();
-      setStatus({ on: "fish", text: "✓ Fish Audio works." });
+      setStatus({ on: "fish", text: "Fish Audio works.", ok: true });
     } catch (err) {
       setStatus({ on: "fish", text: err instanceof Error ? err.message : String(err), error: true });
     }
@@ -102,10 +104,11 @@ export function SettingsModal({
         setStatus({
           on: "spotify",
           text: !playing
-            ? "✓ Spotify connected. Play a song to check what’s up next."
+            ? "Spotify connected. Play a song to check what’s up next."
             : upcoming[0]
-              ? `✓ Spotify works. Up next: ${cleanDisplayMeta(upcoming[0].name)} · ${upcoming[0].artist}`
-              : "✓ Spotify works. Your queue is empty right now.",
+              ? `Spotify works. Up next: ${cleanDisplayMeta(upcoming[0].name)} · ${upcoming[0].artist}`
+              : "Spotify works. Your queue is empty right now.",
+          ok: true,
         })
       )
       .catch((err) => setStatus({ on: "spotify", text: err instanceof Error ? err.message : String(err), error: true }));
@@ -161,6 +164,11 @@ export function SettingsModal({
     status?.on === on ? (
       status.error ? (
         <FieldError>{status.text}</FieldError>
+      ) : status.ok ? (
+        <FieldDescription role="status" className="flex items-start gap-1.5 font-bold text-green">
+          <Icon name="circle-check" className="mt-0.5 shrink-0" />
+          {status.text}
+        </FieldDescription>
       ) : (
         <FieldDescription role="status">{status.text}</FieldDescription>
       )

@@ -507,26 +507,23 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "fish" && (
           <>
             <p>Liner Notes reads each story aloud in a Fish Audio voice.</p>
-            {settings.hasFishApiKey && !editingFishKey ? (
-              <div className="flex flex-col items-start gap-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <Button variant="outline" size="sm" onClick={() => setEditingFishKey(true)}>
-                    Change
-                  </Button>
-                  <Done>Key saved</Done>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  {testVoiceButton}
-                  {fishVoiceOk && !fishPlayback && <Done>Voice works</Done>}
-                </div>
-                {fishError && <FieldError>{fishError}</FieldError>}
-              </div>
-            ) : (
-              <ol className="grid list-decimal gap-5 ps-5 marker:font-bold">
-                <li>
-                  Open <ExternalLink url={FISH_API_KEYS_URL}>Fish Audio API keys</ExternalLink> and create a key.
-                </li>
-                <li>
+            {/* A checklist: finished items change in place, so the next one never moves. */}
+            <ol className="grid list-decimal gap-5 ps-5 marker:font-bold">
+              <li>
+                Open <ExternalLink url={FISH_API_KEYS_URL}>Fish Audio API keys</ExternalLink> and create a key.
+              </li>
+              <li>
+                {settings.hasFishApiKey && !editingFishKey ? (
+                  <div className="space-y-2">
+                    <span>Paste the key here:</span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button variant="outline" size="sm" onClick={() => setEditingFishKey(true)}>
+                        Change
+                      </Button>
+                      <Done>Key saved</Done>
+                    </div>
+                  </div>
+                ) : (
                   <Field className="gap-2">
                     <FieldLabel htmlFor="fish-key" className="text-[length:inherit] leading-[inherit] font-normal">
                       Paste the key here:
@@ -549,13 +546,17 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                     </div>
                     {fishError && <FieldError>{fishError}</FieldError>}
                   </Field>
-                </li>
-                <li className="space-y-2">
-                  <span>Check the voice:</span>
-                  <div>{testVoiceButton}</div>
-                </li>
-              </ol>
-            )}
+                )}
+              </li>
+              <li className="space-y-2">
+                <span>Check the voice:</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  {testVoiceButton}
+                  {fishVoiceOk && !fishPlayback && <Done>Voice works</Done>}
+                </div>
+                {settings.hasFishApiKey && !editingFishKey && fishError && <FieldError>{fishError}</FieldError>}
+              </li>
+            </ol>
           </>
         )}
 
