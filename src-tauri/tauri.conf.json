@@ -16,7 +16,7 @@
         "label": "main",
         "title": "Liner Notes",
         "width": 420,
-        "height": 600,
+        "height": 700,
         "minWidth": 360,
         "minHeight": 480,
         "resizable": true,
