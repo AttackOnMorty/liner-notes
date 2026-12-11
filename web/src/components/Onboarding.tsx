@@ -72,6 +72,11 @@ function useBrowserSignIn(done: boolean, lastError: string | null) {
   return { phase, error, start };
 }
 
+/** The setup window is small: bring a status line that just appeared into view. */
+function scrollIntoView(el: HTMLElement | null) {
+  el?.scrollIntoView({ block: "nearest" });
+}
+
 function ExternalLink({ url, children }: { url: string; children: React.ReactNode }) {
   return (
     <a
@@ -349,11 +354,13 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
     done ? (
       <div className="ll-onboard-ok">✓ {doneText}</div>
     ) : signIn.error ? (
-      <div className="ll-error-banner" role="alert">
+      <div className="ll-error-banner" role="alert" ref={scrollIntoView}>
         {signIn.error}
       </div>
     ) : signIn.phase === "waiting" ? (
-      <div className="ll-hint">Finish signing in from your browser…</div>
+      <div className="ll-hint" ref={scrollIntoView}>
+        Finish signing in from your browser…
+      </div>
     ) : null;
 
   return (
@@ -577,9 +584,15 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                         void spotify.start(() => startSpotifyQueueOAuth(spotifyClientId.trim()))
                       }
                     >
-                      {spotify.phase === "opening" ? "Opening…" : "Connect"}
+                      {spotify.phase === "opening"
+                        ? "Opening…"
+                        : spotify.phase === "waiting"
+                          ? "Waiting…"
+                          : "Connect"}
                     </button>
                   </div>
+                  {/* Right under the button: below the box it would be out of view. */}
+                  {renderSignInStatus(spotify, false, "")}
                 </div>
               </div>
             ) : (
@@ -607,7 +620,6 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                 </div>
               </div>
             )}
-            {!spotifyDone && renderSignInStatus(spotify, false, "")}
             {queueTest && !queueTest.busy && queueTest.error && (
               <div className="ll-error-banner" role="alert">
                 {queueTest.error}
