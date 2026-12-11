@@ -118,6 +118,16 @@ function Done({ children }: { children: React.ReactNode }) {
   );
 }
 
+const SPOTIFY_ACCESS_KEY = "liner-notes:spotifyAccessAllowed";
+
+/** macOS only answers while Spotify runs, so remember a grant and trust it while Spotify is closed. */
+function rememberAccess(access: SpotifyAccess): SpotifyAccess {
+  if (access === "allowed") window.localStorage.setItem(SPOTIFY_ACCESS_KEY, "true");
+  else if (access !== "notRunning") window.localStorage.removeItem(SPOTIFY_ACCESS_KEY);
+  else if (window.localStorage.getItem(SPOTIFY_ACCESS_KEY) === "true") return "allowed";
+  return access;
+}
+
 function DemoCard({
   note,
   playing,
@@ -341,7 +351,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
     let cancelled = false;
     const check = () =>
       void spotifyAccess(false).then((a) => {
-        if (!cancelled) setAccess(a);
+        if (!cancelled) setAccess(rememberAccess(a));
       });
     check();
     const t = setInterval(check, 1000);
@@ -361,14 +371,14 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         const deadline = Date.now() + 15_000;
         while ((await spotifyAccess(false)) === "notRunning") {
           if (Date.now() > deadline) {
-            setAccessError("Spotify didn’t open. Open it yourself, then press Allow access again.");
+            setAccessError("Spotify didn’t open. Open it, then press Allow access again.");
             return;
           }
           await new Promise((done) => setTimeout(done, 500));
         }
       }
       setAsking("asking");
-      setAccess(await spotifyAccess(true));
+      setAccess(rememberAccess(await spotifyAccess(true)));
     } catch (err) {
       setAccessError(errorText(err));
     } finally {
@@ -580,7 +590,11 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                 {accessError ? (
                   <FieldError>{accessError}</FieldError>
                 ) : (
-                  <FieldDescription>macOS will ask you to confirm.</FieldDescription>
+                  <FieldDescription>
+                    {access === "notRunning"
+                      ? "Spotify opens, then choose Allow in the macOS prompt."
+                      : "Choose Allow in the macOS prompt."}
+                  </FieldDescription>
                 )}
               </Field>
             ) : access === "allowed" ? (
@@ -590,8 +604,8 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                 <Icon name="triangle-alert" />
                 <AlertDescription className="grid gap-3">
                   <span>
-                    It’s turned off. In System Settings, turn on <strong>Spotify</strong> under{" "}
-                    <strong>Liner Notes</strong>.
+                    Access is turned off. Turn on <strong>Spotify</strong> under <strong>Liner Notes</strong> in
+                    System Settings.
                   </span>
                   <div>
                     <Button variant="outline" size="sm" onClick={() => void openAutomationSettings()}>
@@ -663,7 +677,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                       </Button>
                     </div>
                     {/* Right under the button: further down it would be out of view. */}
-                    {renderSignInStatus(spotify)}
+                    {renderSignInStatus(spotify) ?? <FieldDescription>Opens in your browser.</FieldDescription>}
                   </Field>
                 </li>
               </ol>

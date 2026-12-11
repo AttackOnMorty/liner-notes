@@ -235,6 +235,7 @@ export function SettingsModal({
                 ) : (
                   <Button variant="outline" size="sm" onClick={() => void handleChatGptLogin()}>
                     Sign in
+                    <Icon name="external-link" />
                   </Button>
                 )}
               </Field>
@@ -339,8 +340,8 @@ export function SettingsModal({
                     </InputGroup>
                   </li>
                   <li>
-                    <Field>
-                      <FieldLabel htmlFor={`${ids}-client`} className="font-normal">
+                    <Field className="gap-2">
+                      <FieldLabel htmlFor={`${ids}-client`} className="text-[length:inherit] leading-[inherit] font-normal">
                         Copy your Client ID from the app’s Settings and paste it here:
                       </FieldLabel>
                       <div className="flex gap-2">
@@ -357,6 +358,7 @@ export function SettingsModal({
                           onClick={() => void handleSpotifyConnect()}
                         >
                           Connect
+                          <Icon name="external-link" />
                         </Button>
                       </div>
                       {statusFor("spotify")}
