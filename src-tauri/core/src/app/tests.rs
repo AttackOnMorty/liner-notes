@@ -160,6 +160,7 @@ async fn queue_test_needs_spotify_and_reads_four_songs() {
     let a = app();
     a.h.queue.set(vec![track("1", "A", "One"), track("2", "B", "Two")]);
     let res = a.core.test_spotify_queue().await.unwrap();
+    assert!(res.playing);
     assert_eq!(res.upcoming.len(), 2);
     assert_eq!(a.h.queue.limits(), vec![QUEUE_LOOKAHEAD]);
 }
@@ -171,6 +172,15 @@ async fn queue_test_says_why_it_failed() {
     assert_eq!(a.core.test_spotify_queue().await.unwrap_err(), QUEUE_FORBIDDEN);
     a.h.queue.fail_with(QueueError::Failed);
     assert_eq!(a.core.test_spotify_queue().await.unwrap_err(), QUEUE_FAILED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn queue_test_says_when_nothing_is_playing() {
+    let a = app();
+    a.h.queue.fail_with(QueueError::NothingPlaying);
+    let res = a.core.test_spotify_queue().await.unwrap();
+    assert!(!res.playing);
+    assert!(res.upcoming.is_empty());
 }
 
 #[tokio::test(start_paused = true)]

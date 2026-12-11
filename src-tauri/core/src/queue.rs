@@ -26,13 +26,24 @@ pub trait QueueSource: Send + Sync {
 pub enum QueueError {
     /// Spotify answered 403: the account can't use this endpoint (Premium is required).
     Forbidden,
+    /// Spotify has no song playing or paused (it answers 204, or no `currently_playing`), and
+    /// then it reports an empty queue whatever is queued.
+    NothingPlaying,
     /// Not connected, a token that can't be refreshed, a network failure or another status.
     Failed,
 }
 
 #[derive(Deserialize)]
 struct QueueResponse {
+    currently_playing: Option<serde_json::Value>,
     queue: Option<Vec<QueueItem>>,
+}
+
+/// True when the body says nothing is playing: empty, or no `currently_playing`.
+fn nothing_playing(body: &[u8]) -> bool {
+    serde_json::from_slice::<QueueResponse>(body)
+        .map(|data| data.currently_playing.map_or(true, |v| v.is_null()))
+        .unwrap_or(body.is_empty())
 }
 
 #[derive(Deserialize)]
@@ -168,10 +179,14 @@ impl QueueSource for SpotifyQueue {
         if res.status() == reqwest::StatusCode::FORBIDDEN {
             return Err(QueueError::Forbidden);
         }
+        if res.status() == reqwest::StatusCode::NO_CONTENT {
+            return Err(QueueError::NothingPlaying);
+        }
         if !res.status().is_success() {
             return Err(QueueError::Failed);
         }
         match tokio::time::timeout(QUEUE_TIMEOUT, res.bytes()).await {
+            Ok(Ok(body)) if nothing_playing(&body) => Err(QueueError::NothingPlaying),
             Ok(Ok(body)) => Ok(parse_queue(&body, limit)),
             _ => Err(QueueError::Failed),
         }
@@ -326,5 +341,20 @@ mod tests {
         let (queue, store) = setup(&server).await;
         store.save(&spotify_record("ok", Some(crate::auth::now_ms() + 3_600_000)));
         assert_eq!(queue.fetch_upcoming(4).await, Err(QueueError::Forbidden));
+    }
+
+    #[tokio::test]
+    async fn an_idle_player_is_nothing_playing_not_an_empty_queue() {
+        let server = MockServer::start(|req| match req.header("authorization") {
+            Some("Bearer idle") => Reply::json(200, serde_json::json!({ "currently_playing": null, "queue": [] })),
+            _ => Reply::text(204, ""),
+        })
+        .await;
+        let (queue, store) = setup(&server).await;
+        let later = Some(crate::auth::now_ms() + 3_600_000);
+        store.save(&spotify_record("paused", later));
+        assert_eq!(queue.fetch_upcoming(4).await, Err(QueueError::NothingPlaying));
+        store.save(&spotify_record("idle", later));
+        assert_eq!(queue.fetch_upcoming(4).await, Err(QueueError::NothingPlaying));
     }
 }

@@ -54,10 +54,12 @@ pub struct SignInStarted {
     pub auth_url: String,
 }
 
-/// `{ upcoming }`.
+/// `{ playing, upcoming }`: `playing` is false when Spotify has nothing playing, so the
+/// queue can't be read yet.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueTest {
+    pub playing: bool,
     pub upcoming: Vec<SpotifyTrack>,
 }
 
@@ -341,15 +343,18 @@ impl AppCore {
         if !self.settings()?.spotify_queue_connected {
             return Err(SPOTIFY_NOT_CONNECTED.to_string());
         }
-        let upcoming = self
-            .queue
-            .fetch_upcoming(QUEUE_LOOKAHEAD)
-            .await
-            .map_err(|e| match e {
-                QueueError::Forbidden => QUEUE_FORBIDDEN,
-                QueueError::Failed => QUEUE_FAILED,
-            })?;
-        Ok(QueueTest { upcoming })
+        match self.queue.fetch_upcoming(QUEUE_LOOKAHEAD).await {
+            Ok(upcoming) => Ok(QueueTest {
+                playing: true,
+                upcoming,
+            }),
+            Err(QueueError::NothingPlaying) => Ok(QueueTest {
+                playing: false,
+                upcoming: Vec::new(),
+            }),
+            Err(QueueError::Forbidden) => Err(QUEUE_FORBIDDEN.to_string()),
+            Err(QueueError::Failed) => Err(QUEUE_FAILED.to_string()),
+        }
     }
 
     /// Onboarding: the bundled demo story card.

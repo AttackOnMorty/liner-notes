@@ -29,7 +29,7 @@ Errors: a failing command rejects with a plain string message, already user-frie
 | Command | Args | Returns | Purpose |
 |---|---|---|---|
 | `test_fish_voice` | – | `{ durationSec: number }` | Speak a short test line with the saved Fish key; the backend plays it itself, without ducking Spotify, and resolves once playback has started |
-| `test_spotify_queue` | – | `{ upcoming: SpotifyTrack[] }` | Read the queue once with the connected Spotify account; fails with why (Premium needed, or couldn’t read) |
+| `test_spotify_queue` | – | `{ playing: boolean, upcoming: SpotifyTrack[] }` | Read the queue once with the connected Spotify account; `playing` is false when nothing is playing (Spotify shares no queue then); fails with why (Premium needed, or couldn’t read) |
 | `play_demo` | – | `{ durationSec: number }` | Play the bundled demo story audio (no accounts needed) |
 | `get_demo_note` | – | `BroadcastNote` | The bundled demo story card |
 | `allow_spotify_prompt` | – | – | Lets macOS ask to control Spotify; called when the onboarding closes, or at launch when it doesn't open |

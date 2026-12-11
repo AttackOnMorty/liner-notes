@@ -164,7 +164,9 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
   const [spotifyClientId, setSpotifyClientId] = useState(settings.spotifyClientId ?? "");
   const [copiedRedirect, setCopiedRedirect] = useState(false);
   const [queueTest, setQueueTest] = useState<
-    { busy: true } | { busy: false; upcoming?: SpotifyTrack[]; error?: string } | null
+    | { busy: true }
+    | { busy: false; playing?: boolean; upcoming?: SpotifyTrack[]; error?: string }
+    | null
   >(null);
 
   const chatGptDone = settings.chatGptSignedIn;
@@ -251,8 +253,8 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
   const handleTestQueue = async () => {
     setQueueTest({ busy: true });
     try {
-      const { upcoming } = await testSpotifyQueue();
-      setQueueTest({ busy: false, upcoming });
+      const { playing, upcoming } = await testSpotifyQueue();
+      setQueueTest({ busy: false, playing, upcoming });
     } catch (err) {
       setQueueTest({ busy: false, error: errorText(err) });
     }
@@ -262,6 +264,15 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
   useEffect(() => {
     if (step === "spotify" && spotifyDone && queueTest === null) void handleTestQueue();
   }, [step, spotifyDone, queueTest]);
+
+  // Spotify only shares the queue while a song is playing, so read it again once one starts.
+  const spotifyPlaying = snapshot.spotify?.playerState === "playing";
+  const waitingForPlay = queueTest?.busy === false && queueTest.playing === false;
+  useEffect(() => {
+    if (step !== "spotify" || !spotifyPlaying || !waitingForPlay) return;
+    const t = setTimeout(() => void handleTestQueue(), 2000);
+    return () => clearTimeout(t);
+  }, [step, spotifyPlaying, waitingForPlay, queueTest]);
 
   const handleCopyRedirect = async () => {
     try {
@@ -495,6 +506,8 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                 <div className="ll-onboard-inline">
                   {queueTest?.busy ? (
                     <span className="ll-hint">Reading your queue…</span>
+                  ) : waitingForPlay ? (
+                    <span className="ll-hint">Play a song in Spotify to check what’s up next.</span>
                   ) : (
                     queueTest?.upcoming && (
                       <span className="ll-onboard-ok ll-onboard-track">

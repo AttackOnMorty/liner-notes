@@ -62,11 +62,13 @@ export function SettingsModal({
     setSpotifyExpanded(false);
     setStatusMsg("Reading your queue…");
     testSpotifyQueue()
-      .then(({ upcoming }) =>
+      .then(({ playing, upcoming }) =>
         setStatusMsg(
-          upcoming[0]
-            ? `✓ Spotify works. Up next: ${cleanDisplayMeta(upcoming[0].name)} · ${upcoming[0].artist}`
-            : "✓ Spotify works. Your queue is empty right now."
+          !playing
+            ? "✓ Spotify connected. Play a song to check what’s up next."
+            : upcoming[0]
+              ? `✓ Spotify works. Up next: ${cleanDisplayMeta(upcoming[0].name)} · ${upcoming[0].artist}`
+              : "✓ Spotify works. Your queue is empty right now."
         )
       )
       .catch((err) => setStatusMsg(err instanceof Error ? err.message : String(err)));

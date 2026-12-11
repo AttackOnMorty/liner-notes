@@ -113,8 +113,9 @@ export async function testFishVoice(): Promise<{ durationSec: number }> {
 }
 
 /** Reads the Spotify queue once with the connected account. */
-export async function testSpotifyQueue(): Promise<{ upcoming: SpotifyTrack[] }> {
-  return await call<{ upcoming: SpotifyTrack[] }>("test_spotify_queue");
+/** `playing` is false when Spotify has nothing playing, so the queue can't be read yet. */
+export async function testSpotifyQueue(): Promise<{ playing: boolean; upcoming: SpotifyTrack[] }> {
+  return await call<{ playing: boolean; upcoming: SpotifyTrack[] }>("test_spotify_queue");
 }
 
 /** Plays the bundled demo story (no accounts needed). */
