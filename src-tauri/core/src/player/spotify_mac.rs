@@ -25,7 +25,7 @@ use objc2_foundation::{
 use tokio::sync::{oneshot, watch};
 
 use super::spotify_reader::{read_state, SpotifyScripting, TrackCache, TrackField};
-use super::{PlayerBridge, PlayerReading};
+use super::{PlayerAccess, PlayerBridge, PlayerReading};
 use crate::types::{PlayerState, SpotifyState};
 
 const SPOTIFY_BUNDLE_ID: &str = "com.spotify.client";
@@ -111,6 +111,10 @@ enum Msg {
     },
     PlaybackChanged,
     AllowPermissionPrompt,
+    Access {
+        ask: bool,
+        reply: oneshot::Sender<PlayerAccess>,
+    },
     Quit,
 }
 
@@ -212,6 +216,14 @@ impl PlayerBridge for SpotifyMacPlayer {
         let _ = self.tx.send(Msg::AllowPermissionPrompt);
     }
 
+    async fn access(&self, ask: bool) -> PlayerAccess {
+        let (reply, rx) = oneshot::channel();
+        if self.tx.send(Msg::Access { ask, reply }).is_err() {
+            return PlayerAccess::NotRunning;
+        }
+        rx.await.unwrap_or(PlayerAccess::NotRunning)
+    }
+
     fn subscribe_changes(&self) -> watch::Receiver<u64> {
         self.changes.subscribe()
     }
@@ -255,6 +267,11 @@ fn apple_events_thread(
             // Each notification restarts the debounce, like clearTimeout + setTimeout.
             Msg::PlaybackChanged => hint_deadline = Some(Instant::now() + HINT_DEBOUNCE),
             Msg::AllowPermissionPrompt => spotify.may_prompt = true,
+            Msg::Access { ask, reply } => {
+                // Asking once means later reads may ask too (the answer is remembered).
+                spotify.may_prompt |= ask;
+                let _ = reply.send(autoreleasepool(|_| spotify.access(ask)));
+            }
             Msg::Quit => break,
             Msg::State {
                 include_track,
@@ -346,24 +363,16 @@ impl AppleEventSpotify {
         let pid = self.pid.ok_or_else(|| anyhow!("Spotify is not running"))?;
         let target = NSAppleEventDescriptor::descriptorWithProcessIdentifier(pid);
         if !self.allowed {
-            // SAFETY: `aeDesc` points into `target`, which outlives the call. With
-            // asking allowed this blocks until the user answers, with no timeout,
-            // so the prompt is shown once.
-            let status = unsafe {
-                AEDeterminePermissionToAutomateTarget(
-                    target.aeDesc().cast(),
-                    TYPE_WILD_CARD,
-                    TYPE_WILD_CARD,
-                    u8::from(self.may_prompt),
-                )
-            };
-            match status {
-                0 => self.allowed = true,
-                ERR_AE_EVENT_WOULD_REQUIRE_USER_CONSENT => {
+            let may_prompt = self.may_prompt;
+            match self.permission(pid, may_prompt) {
+                0 => {}
+                status @ ERR_AE_EVENT_WOULD_REQUIRE_USER_CONSENT => {
                     bail!("Apple Event error {status}: waiting to ask for permission")
                 }
-                ERR_AE_EVENT_NOT_PERMITTED => bail!("Apple Event error {status}: Not authorized"),
-                _ => bail!("Apple Event error {status}"),
+                status @ ERR_AE_EVENT_NOT_PERMITTED => {
+                    bail!("Apple Event error {status}: Not authorized")
+                }
+                status => bail!("Apple Event error {status}"),
             }
         }
         let event = NSAppleEventDescriptor::appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID(
@@ -402,6 +411,45 @@ impl AppleEventSpotify {
             }
         }
         Ok(reply)
+    }
+}
+
+impl AppleEventSpotify {
+    /// `AEDeterminePermissionToAutomateTarget` for Spotify at `pid`; 0 is granted
+    /// (and remembered). With `ask` it blocks until the user answers, with no
+    /// timeout, so the prompt is shown once.
+    fn permission(&mut self, pid: i32, ask: bool) -> i32 {
+        let target = NSAppleEventDescriptor::descriptorWithProcessIdentifier(pid);
+        // SAFETY: `aeDesc` points into `target`, which outlives the call.
+        let status = unsafe {
+            AEDeterminePermissionToAutomateTarget(
+                target.aeDesc().cast(),
+                TYPE_WILD_CARD,
+                TYPE_WILD_CARD,
+                u8::from(ask),
+            )
+        };
+        if status == 0 {
+            self.allowed = true;
+        }
+        status
+    }
+
+    /// Whether Spotify may be controlled; macOS can only be asked while it runs.
+    fn access(&mut self, ask: bool) -> PlayerAccess {
+        if !self.is_running() {
+            return PlayerAccess::NotRunning;
+        }
+        let Some(pid) = self.pid else {
+            return PlayerAccess::NotRunning;
+        };
+        match self.permission(pid, ask) {
+            0 => PlayerAccess::Allowed,
+            ERR_AE_EVENT_NOT_PERMITTED => PlayerAccess::Denied,
+            ERR_AE_EVENT_WOULD_REQUIRE_USER_CONSENT => PlayerAccess::Undecided,
+            // procNotFound: Spotify quit in between.
+            _ => PlayerAccess::NotRunning,
+        }
     }
 }
 

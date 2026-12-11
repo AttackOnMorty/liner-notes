@@ -342,3 +342,13 @@ async fn the_spotify_prompt_waits_until_the_ui_allows_it() {
     a.core.allow_spotify_prompt();
     assert!(a.h.player.prompt_allowed());
 }
+
+#[tokio::test(start_paused = true)]
+async fn spotify_access_is_read_and_asked_through_the_player() {
+    let a = app();
+    a.h.player.set_access(PlayerAccess::Undecided);
+    assert_eq!(a.core.spotify_access(false).await, PlayerAccess::Undecided);
+    a.h.player.set_access(PlayerAccess::Allowed);
+    assert_eq!(a.core.spotify_access(true).await, PlayerAccess::Allowed);
+    assert_eq!(a.h.player.access_asks(), vec![false, true]);
+}

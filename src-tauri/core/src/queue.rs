@@ -42,7 +42,7 @@ struct QueueResponse {
 /// True when the body says nothing is playing: empty, or no `currently_playing`.
 fn nothing_playing(body: &[u8]) -> bool {
     serde_json::from_slice::<QueueResponse>(body)
-        .map(|data| data.currently_playing.map_or(true, |v| v.is_null()))
+        .map(|data| data.currently_playing.is_none_or(|v| v.is_null()))
         .unwrap_or(body.is_empty())
 }
 

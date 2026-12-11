@@ -13,6 +13,7 @@ mod spotify_reader;
 mod spotify_mac;
 
 use async_trait::async_trait;
+use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::types::{PlayerState, SpotifyState};
@@ -65,6 +66,19 @@ impl PlayerReading {
     }
 }
 
+/// Whether Liner Notes may control the player (macOS Automation permission).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlayerAccess {
+    /// The player isn't open, so macOS can't be asked yet.
+    NotRunning,
+    /// The user hasn't answered macOS yet.
+    Undecided,
+    Allowed,
+    /// Refused; only System Settings can turn it back on.
+    Denied,
+}
+
 /// A music player Liner Notes can read and duck.
 #[async_trait]
 pub trait PlayerBridge: Send + Sync {
@@ -93,6 +107,12 @@ pub trait PlayerBridge: Send + Sync {
     /// an undecided permission reads as a transient error, so the prompt only
     /// appears when the UI is ready to explain it.
     fn allow_permission_prompt(&self) {}
+
+    /// Whether the player may be controlled. With `ask`, macOS asks the user if
+    /// they haven't decided yet, and this waits for their answer.
+    async fn access(&self, _ask: bool) -> PlayerAccess {
+        PlayerAccess::Allowed
+    }
 
     /// Bumped (debounced) whenever the player reports a playback change, so the
     /// engine can poll at once instead of waiting for its next tick

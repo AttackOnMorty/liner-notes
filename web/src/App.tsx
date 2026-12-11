@@ -26,7 +26,6 @@ import {
   openExternalUrl,
   refreshCurrentTrack,
   setWindowAlwaysOnTop,
-  startChatGptOAuth,
   stopListening,
   subscribeRadioEvents,
 } from "./api";
@@ -460,8 +459,6 @@ export function App() {
   const [chatBusy, setChatBusy] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
-  const [signInBusy, setSignInBusy] = useState(false);
-  const [signInError, setSignInError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [brokenCoverUrl, setBrokenCoverUrl] = useState<string | null>(null);
   // A note that arrives while the app is open soaks in once; flipping the card doesn't replay it.
@@ -634,9 +631,16 @@ export function App() {
     ducking,
     chatMessages,
   } = snapshot;
-  // Without ChatGPT there are no stories, so the card waits for sign-in. Fish and
-  // Spotify are optional: without them stories show as text or appear mid-song.
-  const needsSetup = !settings.chatGptSignedIn;
+  // Every account is needed for a story read as each song starts, so the card waits
+  // until setup is finished; the button resumes at the first missing step.
+  const firstMissingStep: OnboardingStep | null = !settings.chatGptSignedIn
+    ? "chatgpt"
+    : !settings.hasFishApiKey
+      ? "fish"
+      : !settings.spotifyQueueConnected
+        ? "spotify"
+        : null;
+  const needsSetup = firstMissingStep !== null;
   const displayTrack = researchProgress?.track ?? currentNote?.track ?? null;
 
   // The voice owns the button while music ducks down and while it speaks; once it is
@@ -682,18 +686,6 @@ export function App() {
     } finally {
       setChatBusy(false);
       setPendingQuestion(null);
-    }
-  };
-
-  const handleQuickChatGptSignIn = async () => {
-    setSignInBusy(true);
-    setSignInError(null);
-    try {
-      await startChatGptOAuth();
-    } catch {
-      setSignInError("Couldn’t start ChatGPT sign-in. Try again.");
-    } finally {
-      setSignInBusy(false);
     }
   };
 
@@ -808,9 +800,9 @@ export function App() {
             )}
 
             {/* Shared Error Banner (visible across Onboarding, Waiting, Front, and Back) */}
-            {(snapshot.lastError || signInError) && (
+            {snapshot.lastError && (
               <div className="ll-error-banner" role="alert">
-                {signInError ?? snapshot.lastError}
+                {snapshot.lastError}
               </div>
             )}
 
@@ -818,18 +810,21 @@ export function App() {
             {needsSetup ? (
               <section className="ll-onboarding">
                 <div className="ll-onboarding-head">
-                  <h1 className="ll-page-title">Sign in with ChatGPT</h1>
+                  <h1 className="ll-page-title">Finish setting up</h1>
                   <div className="ll-onboarding-lede">
-                    Liner Notes looks up each song’s story through your ChatGPT account.
+                    {firstMissingStep === "chatgpt"
+                      ? "Sign in with ChatGPT so Liner Notes can look up each song’s story."
+                      : firstMissingStep === "fish"
+                        ? "Connect Fish Audio so Liner Notes can read each story aloud."
+                        : "Connect your Spotify queue so each story is ready as the song starts."}
                   </div>
                 </div>
                 <div>
                   <button
                     className="ll-listen-btn"
-                    disabled={signInBusy}
-                    onClick={() => void handleQuickChatGptSignIn()}
+                    onClick={() => firstMissingStep && setOnboardingStep(firstMissingStep)}
                   >
-                    {signInBusy ? "Opening…" : "Sign in"}
+                    Continue setup
                   </button>
                 </div>
               </section>

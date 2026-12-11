@@ -3,8 +3,12 @@ import { ArrowLeft, AudioLines, Check, Copy, Square, Volume2, X } from "lucide-r
 import type { BroadcastNote, RadioSnapshot, SpotifyTrack } from "../../../shared/types";
 import {
   getDemoNote,
+  openAutomationSettings,
   openExternalUrl,
+  openSpotify,
   playDemo,
+  spotifyAccess,
+  type SpotifyAccess,
   startChatGptOAuth,
   startSpotifyQueueOAuth,
   testFishVoice,
@@ -15,9 +19,9 @@ import { cleanDisplayMeta, formatClock } from "../format";
 import { FISH_API_KEYS_URL, SPOTIFY_DASHBOARD_URL, SPOTIFY_REDIRECT_URI } from "../links";
 import { useTimedPlayback } from "../usePlayback";
 
-export type OnboardingStep = "demo" | "chatgpt" | "fish" | "spotify" | "done";
+export type OnboardingStep = "demo" | "chatgpt" | "fish" | "spotifyAccess" | "spotify" | "done";
 
-const STEPS: OnboardingStep[] = ["demo", "chatgpt", "fish", "spotify", "done"];
+const STEPS: OnboardingStep[] = ["demo", "chatgpt", "fish", "spotifyAccess", "spotify", "done"];
 
 interface OnboardingProps {
   snapshot: RadioSnapshot;
@@ -265,6 +269,34 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
     if (step === "spotify" && spotifyDone && queueTest === null) void handleTestQueue();
   }, [step, spotifyDone, queueTest]);
 
+  // macOS sends no notice when the permission changes (e.g. in System Settings), so
+  // check it every second while this step is open.
+  const [access, setAccess] = useState<SpotifyAccess | null>(null);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (step !== "spotifyAccess" || asking) return;
+    let cancelled = false;
+    const check = () =>
+      void spotifyAccess(false).then((a) => {
+        if (!cancelled) setAccess(a);
+      });
+    check();
+    const t = setInterval(check, 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [step, asking]);
+
+  const handleAllowAccess = async () => {
+    setAsking(true);
+    try {
+      setAccess(await spotifyAccess(true));
+    } finally {
+      setAsking(false);
+    }
+  };
+
   // Spotify only shares the queue while a song is playing, so read it again once one starts.
   const spotifyPlaying = snapshot.spotify?.playerState === "playing";
   const waitingForPlay = queueTest?.busy === false && queueTest.playing === false;
@@ -284,24 +316,30 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
     }
   };
 
+  // Every step is needed: without any one of them songs don't get a story read as they start.
   const stepDone =
-    step === "chatgpt" ? chatGptDone : step === "fish" ? fishDone : step === "spotify" ? spotifyDone : true;
-  const missing = [
-    !chatGptDone && "ChatGPT",
-    !fishDone && "Fish Audio",
-    !spotifyDone && "Spotify",
-  ].filter(Boolean) as string[];
+    step === "chatgpt"
+      ? chatGptDone
+      : step === "fish"
+        ? fishDone
+        : step === "spotifyAccess"
+          ? access === "allowed"
+          : step === "spotify"
+            ? spotifyDone
+            : true;
 
   const head =
     step === "demo"
       ? { label: null, title: "Welcome to Liner Notes" }
       : step === "chatgpt"
-        ? { label: "Step 1 of 3", title: "Sign in with ChatGPT" }
+        ? { label: "Step 1 of 4", title: "Sign in with ChatGPT" }
         : step === "fish"
-          ? { label: "Step 2 of 3", title: "Connect Fish Audio" }
-          : step === "spotify"
-            ? { label: "Step 3 of 3", title: "Connect Spotify" }
-            : { label: null, title: missing.length === 0 ? "You’re set" : "Almost set" };
+          ? { label: "Step 2 of 4", title: "Connect Fish Audio" }
+          : step === "spotifyAccess"
+            ? { label: "Step 3 of 4", title: "Allow access to Spotify" }
+            : step === "spotify"
+              ? { label: "Step 4 of 4", title: "Connect your Spotify queue" }
+              : { label: null, title: "You’re set" };
 
   const renderSignInStatus = (
     signIn: ReturnType<typeof useBrowserSignIn>,
@@ -380,7 +418,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "fish" && (
           <>
             <div className="ll-onboarding-lede">
-              Fish Audio reads each story aloud. Skip it and stories show as text.
+              Fish Audio reads each story aloud.
             </div>
             <div className="ll-guide-box">
               <div>
@@ -448,12 +486,56 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
           </>
         )}
 
+        {step === "spotifyAccess" && (
+          <>
+            <div className="ll-onboarding-lede">
+              Liner Notes needs to see which song is playing in Spotify, and lower its volume
+              while a story is read. macOS asks you once.
+            </div>
+            <div className="ll-guide-box">
+              {access === "notRunning" ? (
+                <div className="ll-onboard-inline">
+                  <span>Open Spotify first.</span>
+                  <button className="ll-seg-btn" onClick={() => void openSpotify()}>
+                    Open Spotify
+                  </button>
+                </div>
+              ) : access === "undecided" ? (
+                <button
+                  className="ll-listen-btn ll-onboard-action"
+                  disabled={asking}
+                  onClick={() => void handleAllowAccess()}
+                >
+                  {asking ? "Waiting for your answer…" : "Allow access"}
+                </button>
+              ) : access === "allowed" ? (
+                <>
+                  <div className="ll-onboard-ok">✓ Allowed</div>
+                  <div className="ll-hint">Play a song in Spotify before the next step.</div>
+                </>
+              ) : access === "denied" ? (
+                <>
+                  <div>
+                    It’s turned off. In System Settings, turn on <strong>Spotify</strong> under{" "}
+                    <strong>Liner Notes</strong>.
+                  </div>
+                  <button
+                    className="ll-seg-btn ll-onboard-action"
+                    onClick={() => void openAutomationSettings()}
+                  >
+                    Open System Settings
+                  </button>
+                </>
+              ) : null}
+            </div>
+          </>
+        )}
+
         {step === "spotify" && (
           <>
             <div className="ll-onboarding-lede">
               Needs Spotify Premium. Spotify asks you to make a small developer app first (about 3
-              min) — then each story is ready as the song starts. Skip it and each story appears
-              about half a minute into the song.
+              min) — then each story is ready as the song starts.
             </div>
             {!spotifyDone ? (
               <div className="ll-guide-box">
@@ -536,35 +618,12 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
 
         {step === "done" && (
           <>
-            {fishDone && spotifyDone ? (
-              <>
-                <div className="ll-onboarding-lede">
-                  Stories play at the start of songs you’ve queued in Spotify, while the music dips.
-                </div>
-                <div className="ll-onboarding-lede">
-                  A song that starts out of the blue still gets its story on the card. Press{" "}
-                  <strong>Hear</strong> to listen.
-                </div>
-              </>
-            ) : (
-              <div className="ll-onboarding-lede">
-                Each song’s story appears on the card about half a minute after it starts.
-                {fishDone && (
-                  <>
-                    {" "}Press <strong>Hear</strong> to listen.
-                  </>
-                )}
-              </div>
-            )}
-            {missing.length > 0 && (
-              <div className="ll-hint">
-                {!fishDone
-                  ? "Add Fish Audio in Settings to hear stories read aloud."
-                  : "Connect Spotify in Settings so stories are read as each song starts."}
-              </div>
-            )}
-            <div className="ll-hint">
-              macOS will ask to let Liner Notes control Spotify — click <strong>Allow</strong>.
+            <div className="ll-onboarding-lede">
+              Stories play at the start of songs you’ve queued in Spotify, while the music dips.
+            </div>
+            <div className="ll-onboarding-lede">
+              A song that starts out of the blue still gets its story on the card. Press{" "}
+              <strong>Hear</strong> to listen.
             </div>
           </>
         )}
@@ -587,14 +646,9 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
           <button className="ll-listen-btn" onClick={onClose}>
             Start listening
           </button>
-        ) : stepDone || step === "chatgpt" ? (
-          // ChatGPT finds the stories, so it is the one step that can't be skipped.
+        ) : (
           <button className="ll-listen-btn" disabled={!stepDone} onClick={goNext}>
             Next
-          </button>
-        ) : (
-          <button className="ll-seg-btn" onClick={goNext}>
-            Skip
           </button>
         )}
       </div>

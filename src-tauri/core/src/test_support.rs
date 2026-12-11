@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use crate::engine::{EngineDeps, EngineTiming, NotePreparer, RadioEngine};
 use crate::keys::make_track_key;
 use crate::llm::{Aborted, LlmClient, LlmRequest, LlmResponse, UrlCitation};
-use crate::player::{AudioOut, PlayerBridge, PlayerReading, VoiceHandle};
+use crate::player::{AudioOut, PlayerAccess, PlayerBridge, PlayerReading, VoiceHandle};
 use crate::queue::{QueueError, QueueSource};
 use crate::research::{PrepareMode, PrepareOptions};
 use crate::secrets::{MemorySecretStore, OAuthProvider, OAuthTokenRecord, SecretStore};
@@ -111,6 +111,8 @@ pub struct FakePlayer {
     read_delay: Mutex<Duration>,
     reads: AtomicUsize,
     prompt_allowed: AtomicBool,
+    access: Mutex<PlayerAccess>,
+    access_asks: Mutex<Vec<bool>>,
     sets: Mutex<Vec<u8>>,
     changes: watch::Sender<u64>,
 }
@@ -130,6 +132,8 @@ impl FakePlayer {
             read_delay: Mutex::new(Duration::ZERO),
             reads: AtomicUsize::new(0),
             prompt_allowed: AtomicBool::new(false),
+            access: Mutex::new(PlayerAccess::Allowed),
+            access_asks: Mutex::new(Vec::new()),
             sets: Mutex::new(Vec::new()),
             changes: watch::Sender::new(0),
         })
@@ -169,6 +173,16 @@ impl FakePlayer {
 
     pub fn prompt_allowed(&self) -> bool {
         self.prompt_allowed.load(Ordering::SeqCst)
+    }
+
+    /// What `access` answers.
+    pub fn set_access(&self, access: PlayerAccess) {
+        *self.access.lock().unwrap() = access;
+    }
+
+    /// The `ask` flag of every `access` call.
+    pub fn access_asks(&self) -> Vec<bool> {
+        self.access_asks.lock().unwrap().clone()
     }
 
     pub fn volume(&self) -> f64 {
@@ -211,6 +225,11 @@ impl PlayerBridge for FakePlayer {
 
     fn allow_permission_prompt(&self) {
         self.prompt_allowed.store(true, Ordering::SeqCst);
+    }
+
+    async fn access(&self, ask: bool) -> PlayerAccess {
+        self.access_asks.lock().unwrap().push(ask);
+        *self.access.lock().unwrap()
     }
 }
 

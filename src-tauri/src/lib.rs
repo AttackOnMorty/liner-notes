@@ -9,6 +9,7 @@ use std::{
 
 use liner_notes_core::{
     app::{AppConfig, AppCore, PlaybackStarted, QueueTest, SignInStarted},
+    player::PlayerAccess,
     store::SettingsPatch,
     types::{AppSettings, BroadcastNote, ChatMessage, RadioSnapshot},
 };
@@ -123,6 +124,29 @@ fn allow_spotify_prompt(core: State<'_, Core>) {
 }
 
 #[tauri::command]
+async fn spotify_access(core: State<'_, Core>, ask: bool) -> CmdResult<PlayerAccess> {
+    Ok(core.0.spotify_access(ask).await)
+}
+
+/// Opens (or brings forward) the Spotify desktop app.
+#[tauri::command]
+fn open_spotify() {
+    thread::spawn(|| {
+        let _ = Command::new("/usr/bin/open").args(["-b", "com.spotify.client"]).status();
+    });
+}
+
+/// Opens System Settings at Privacy & Security → Automation.
+#[tauri::command]
+fn open_automation_settings() {
+    thread::spawn(|| {
+        let _ = Command::new("/usr/bin/open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
+            .status();
+    });
+}
+
+#[tauri::command]
 async fn get_demo_note(core: State<'_, Core>) -> CmdResult<BroadcastNote> {
     core.0.get_demo_note().await
 }
@@ -157,7 +181,10 @@ pub fn run() {
             test_spotify_queue,
             play_demo,
             get_demo_note,
-            allow_spotify_prompt
+            allow_spotify_prompt,
+            spotify_access,
+            open_spotify,
+            open_automation_settings,
         ])
         .setup(|app| {
             let config = AppConfig {

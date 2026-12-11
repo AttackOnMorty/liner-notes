@@ -113,6 +113,22 @@ export async function testFishVoice(): Promise<{ durationSec: number }> {
 }
 
 /** Reads the Spotify queue once with the connected account. */
+export type SpotifyAccess = "notRunning" | "undecided" | "allowed" | "denied";
+
+/** Whether Liner Notes may control Spotify; with `ask`, macOS asks once and this waits for the answer. */
+export async function spotifyAccess(ask: boolean): Promise<SpotifyAccess> {
+  return await call<SpotifyAccess>("spotify_access", { ask });
+}
+
+export async function openSpotify(): Promise<void> {
+  await call("open_spotify");
+}
+
+/** System Settings → Privacy & Security → Automation. */
+export async function openAutomationSettings(): Promise<void> {
+  await call("open_automation_settings");
+}
+
 /** `playing` is false when Spotify has nothing playing, so the queue can't be read yet. */
 export async function testSpotifyQueue(): Promise<{ playing: boolean; upcoming: SpotifyTrack[] }> {
   return await call<{ playing: boolean; upcoming: SpotifyTrack[] }>("test_spotify_queue");

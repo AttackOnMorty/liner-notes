@@ -20,7 +20,7 @@ use crate::engine::{EngineDeps, EngineTiming, NotePreparer, RadioEngine, QUEUE_L
 use crate::errors::friendly_error;
 use crate::glue::ChatGptCredentials;
 use crate::llm::LlmClient;
-use crate::player::{AudioOut, PlayerBridge};
+use crate::player::{AudioOut, PlayerAccess, PlayerBridge};
 use crate::queue::{QueueError, QueueSource};
 use crate::secrets::SecretStore;
 use crate::store::{SettingsPatch, Store};
@@ -207,6 +207,12 @@ impl AppCore {
     /// onboarding closes, or at launch once set up.
     pub fn allow_spotify_prompt(&self) {
         self.player.allow_permission_prompt();
+    }
+
+    /// Onboarding: whether Liner Notes may control Spotify. With `ask`, macOS asks
+    /// the user (once) and this waits for the answer.
+    pub async fn spotify_access(&self, ask: bool) -> PlayerAccess {
+        self.player.access(ask).await
     }
 
     pub fn start_polling(&self) {

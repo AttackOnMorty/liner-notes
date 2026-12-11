@@ -33,3 +33,6 @@ Errors: a failing command rejects with a plain string message, already user-frie
 | `play_demo` | – | `{ durationSec: number }` | Play the bundled demo story audio (no accounts needed) |
 | `get_demo_note` | – | `BroadcastNote` | The bundled demo story card |
 | `allow_spotify_prompt` | – | – | Lets macOS ask to control Spotify; called when the onboarding closes, or at launch when it doesn't open |
+| `spotify_access` | `{ ask: boolean }` | `"notRunning" \| "undecided" \| "allowed" \| "denied"` | Whether Liner Notes may control Spotify; with `ask`, macOS asks once and this waits for the answer |
+| `open_spotify` | – | – | Opens the Spotify desktop app |
+| `open_automation_settings` | – | – | Opens System Settings → Privacy & Security → Automation |
