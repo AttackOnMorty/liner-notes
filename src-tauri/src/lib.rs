@@ -1,5 +1,4 @@
 use std::{
-    path::PathBuf,
     process::Command,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -123,13 +122,6 @@ async fn get_demo_note(core: State<'_, Core>) -> CmdResult<BroadcastNote> {
     core.0.get_demo_note().await
 }
 
-/// The data of the Node version this app replaced, when built from this checkout:
-/// copied once into the new data folder on first launch. Absent in release builds.
-fn legacy_data_dir() -> Option<PathBuf> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent()?.join(".sideband-data");
-    dir.join("sideband.sqlite").exists().then_some(dir)
-}
-
 fn shut_down(app: &tauri::AppHandle) {
     if SHUTDOWN_STARTED.swap(true, Ordering::SeqCst) {
         return;
@@ -164,7 +156,6 @@ pub fn run() {
         .setup(|app| {
             let config = AppConfig {
                 data_dir: None,
-                legacy_dir: legacy_data_dir(),
                 resources_dir: app.path().resource_dir().ok(),
             };
             let core = tauri::async_runtime::block_on(AppCore::start(config))

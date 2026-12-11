@@ -63,8 +63,6 @@ pub struct QueueTest {
 pub struct AppConfig {
     /// Defaults to `~/Library/Application Support/Liner Notes`.
     pub data_dir: Option<PathBuf>,
-    /// The old Node app's `.sideband-data`, copied in once on first run.
-    pub legacy_dir: Option<PathBuf>,
     /// Bundled resources (the demo story).
     pub resources_dir: Option<PathBuf>,
 }
@@ -110,8 +108,8 @@ fn friendly(err: anyhow::Error) -> String {
 
 impl AppCore {
     /// The real app: the data folder, the Keychain, Spotify through Apple Events,
-    /// rodio, and the OpenAI, Fish and Spotify HTTP clients. Copies the old app's
-    /// data once, then starts polling Spotify and the queue.
+    /// rodio, and the OpenAI, Fish and Spotify HTTP clients; then starts polling
+    /// Spotify and the queue.
     #[cfg(target_os = "macos")]
     pub async fn start(config: AppConfig) -> anyhow::Result<Arc<AppCore>> {
         use crate::glue::{fish_api_key_provider, AppTokenStore};
@@ -129,15 +127,6 @@ impl AppCore {
         };
         let store = Arc::new(Store::open(&data_dir)?);
         let secrets: Arc<dyn SecretStore> = Arc::new(KeychainSecretStore::new());
-        if let Some(legacy) = &config.legacy_dir {
-            match crate::store::migrate_legacy(legacy, &data_dir, &store, &*secrets) {
-                Ok(report) if !report.already_done => {
-                    eprintln!("[liner-notes] copied the old app's data: {report:?}")
-                }
-                Ok(_) => {}
-                Err(err) => eprintln!("[liner-notes] migrating the old app's data failed: {err:#}"),
-            }
-        }
 
         let tokens = Arc::new(AppTokenStore::new(store.clone(), secrets.clone()));
         let chatgpt = Arc::new(ChatGptAuth::new(tokens.clone()));

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, X } from "lucide-react";
 import type { AppSettings } from "../../../shared/types";
 import {
@@ -7,21 +7,22 @@ import {
   signOutChatGpt,
   startChatGptOAuth,
   startSpotifyQueueOAuth,
+  testFishVoice,
+  testSpotifyQueue,
   updateSettings,
 } from "../api";
+import { cleanDisplayMeta } from "../format";
 import { FISH_API_KEYS_URL, SPOTIFY_DASHBOARD_URL, SPOTIFY_REDIRECT_URI } from "../links";
 
 interface SettingsModalProps {
   settings: AppSettings;
   onClose: () => void;
-  onOpenSetupGuide: () => void;
 }
 
 
 export function SettingsModal({
   settings,
   onClose,
-  onOpenSetupGuide,
 }: SettingsModalProps) {
   const [spotifyExpanded, setSpotifyExpanded] = useState(false);
   const [spotifyClientId, setSpotifyClientId] = useState(
@@ -40,6 +41,36 @@ export function SettingsModal({
   }, [onClose]);
 
   const duckPct = Math.round(settings.duckingRatio * 100);
+
+  // Check a new connection on the spot, as onboarding does: a key that saves but
+  // can't speak should say so now, not when the first story fails.
+  const checkFish = async () => {
+    setStatusMsg("Testing the voice…");
+    try {
+      await testFishVoice();
+      setStatusMsg("✓ Fish Audio works.");
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const spotifyWasConnected = useRef(settings.spotifyQueueConnected);
+  useEffect(() => {
+    const justConnected = settings.spotifyQueueConnected && !spotifyWasConnected.current;
+    spotifyWasConnected.current = settings.spotifyQueueConnected;
+    if (!justConnected) return;
+    setSpotifyExpanded(false);
+    setStatusMsg("Reading your queue…");
+    testSpotifyQueue()
+      .then(({ upcoming }) =>
+        setStatusMsg(
+          upcoming[0]
+            ? `✓ Spotify works. Up next: ${cleanDisplayMeta(upcoming[0].name)} · ${upcoming[0].artist}`
+            : "✓ Spotify works. Your queue is empty right now."
+        )
+      )
+      .catch((err) => setStatusMsg(err instanceof Error ? err.message : String(err)));
+  }, [settings.spotifyQueueConnected]);
 
   const handleChatGptLogin = async () => {
     setStatusMsg("Opening browser…");
@@ -72,7 +103,9 @@ export function SettingsModal({
       setFishKey("");
     } catch {
       setStatusMsg("Couldn’t save the Fish Audio key. Try again.");
+      return;
     }
+    await checkFish();
   };
 
   const handleCopyRedirect = async () => {
@@ -254,16 +287,6 @@ export function SettingsModal({
             </div>
           </div>
         )}
-
-        <div className="settings-row">
-          <div className="ll-settings-item">
-            <strong>Setup guide</strong>
-            <span className="ll-hint">Sample story and step-by-step setup</span>
-          </div>
-          <button className="ll-seg-btn" onClick={onOpenSetupGuide}>
-            Open
-          </button>
-        </div>
       </div>
 
       {statusMsg && <div className="ll-hint ll-settings-status">{statusMsg}</div>}

@@ -392,7 +392,7 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 - **STO-21** `normalizeTrackTitle`: strip ` - [YEAR ]Remaster(ed)|Live[ at…]|Mono|Stereo|Single Version|Radio Edit|Album Version|Deluxe[ Edition]|Bonus Track…` suffix; strip `(feat./ft./with …)`; strip `([YEAR ]remaster…/deluxe/mono/stereo/radio edit/single version…)`; collapse spaces; empty result → original trimmed. `makeTrackKey = lower(first comma-separated artist) + "::" + lower(clean title)` (`DB:51-64`).
   Test: `core/src/keys.rs::strips_edition_noise_and_featured_artists`; `core/src/keys.rs::keys_on_primary_artist_and_clean_title` (ported from vitest T:196-200)
 - **STO-22** Secrets are: ChatGPT and Spotify access/refresh tokens and `fish_api_key` (brief: Keychain in Rust) (`DB:124-133`, `DB:284-306`).
-  Test: `core/src/secrets.rs::secrets_oauth_tokens_round_trip_per_provider`; `core/src/secrets.rs::secrets_api_keys_are_trimmed_and_blank_deletes`; `core/src/glue.rs::token_store_keeps_secrets_in_the_secret_store_and_ids_in_settings`; `core/src/store.rs::store_migrates_legacy_data_once_without_touching_it`
+  Test: `core/src/secrets.rs::secrets_oauth_tokens_round_trip_per_provider`; `core/src/secrets.rs::secrets_api_keys_are_trimmed_and_blank_deletes`; `core/src/glue.rs::token_store_keeps_secrets_in_the_secret_store_and_ids_in_settings`
 
 ## 9. Sign-ins (AUTH)
 
@@ -558,7 +558,7 @@ Exist only because of the HTTP daemon; no tests needed.
 
 ## Not ported
 
-- `server/seed-data.ts` and everything only it uses: `sourceMode:"seeded_verified"`, the `source_mode != 'seeded_verified'` filters and `includeSeeded` variants (`DB:225-250`, `DB:488-509`), `nativeSubtitle` (`TY:34`). Test fixture only (brief). Migration should skip `seeded_verified` rows.
+- `server/seed-data.ts` and everything only it uses: `sourceMode:"seeded_verified"`, the `source_mode != 'seeded_verified'` filters and `includeSeeded` variants (`DB:225-250`, `DB:488-509`), `nativeSubtitle` (`TY:34`). Test fixture only (brief).
 - `isLegacyBrokenTierC` and `LEGACY_BROKEN_TIER_C_CUTOFF_ISO` (`RE:44-55`, used at `RE:513`, `RE:695`, `RE:924`): heals only tier-C rows created before 2026-12-08T05:00Z by the v5/v6 sources bug. Pure old-data repair.
 - **`minimal_id` upgrade IS ported** (TRK-08, TRK-27, LOOK-06): current code still creates `minimal_id` notes when signed out (`RP:693`) or when the model's JSON fails to parse (`RP:878`), so the retry path is live behaviour, not legacy.
 - The flat `script` fallback in grounded assembly (`RP:590-593`) is about model output, not stored data, so it is ported (see Open questions #12).
@@ -566,7 +566,8 @@ Exist only because of the HTTP daemon; no tests needed.
 - osascript one-shot and `pgrep` fallbacks, non-darwin path, the JXA worker process and its lifecycle (`SB:12-174`, `SB:230-369`, `SB:421-442`, `SB:496-567`, `SB:578-583`, `SB:595-603`): replaced by in-process Apple Events. The rules they implement (POLL-05..11) are ported.
 - Segues, removed on 2026-12-11: the `prevContext` prompt clause and `usedSegue`, `segueFrom` on notes and its column, the segue label, stale-segue re-research (live and lookahead) and its auto-speak (v19 SPK-06), and `prevLiveNote` (v19 TRK-15). The 12 s dwell stays for recent categories (LOOK-13).
 - Features with no screen in the app, removed on 2026-12-11: browsing past stories (`POST /api/broadcast/select` as its own command, `recentNotes` in the snapshot and the recent-notes query, `DB:241-250`), return to live (`POST /api/broadcast/live`, `RE:262-280`), and re-voicing the card in another voice or speed (`POST /api/broadcast/resynth`, `RE:1053-1078`). The select step stays inside Hear (TRK-25).
-- OpenAI API key sign-in, removed on 2026-12-11: `openai_api_key`, `openaiAuthMode`, `hasOpenAiApiKey`, the bearer's API key fallback (`CA:206-211`), auth-updated on saving a key (`IX:531-535`), and the environment fallbacks (`OPENAI_API_KEY`, `FISH_API_KEY`, `SIDEBAND_MODEL`). ChatGPT sign-in is the only way in. Migration does not carry over a v19 OpenAI key.
+- OpenAI API key sign-in, removed on 2026-12-11: `openai_api_key`, `openaiAuthMode`, `hasOpenAiApiKey`, the bearer's API key fallback (`CA:206-211`), auth-updated on saving a key (`IX:531-535`), and the environment fallbacks (`OPENAI_API_KEY`, `FISH_API_KEY`, `SIDEBAND_MODEL`). ChatGPT sign-in is the only way in.
+- The one-time copy of the Node app's `.sideband-data`, removed on 2026-12-11 after the owner's data had been copied. New installs start empty.
 - Voice settings, removed on 2026-12-11: the voice preview (`POST /api/voice/preview`, API-10) and the speed setting (`voiceSpeed`). There is one voice, so Settings no longer shows a Voice section; speed is always 1.
 - Unused code: `SpotifyBridge.control` (no route) (`SB:586-604`); `RadioEngine.triggerTellMeNow` (no route) (`RE:1027-1051`); the pipeline `mode` parameter (never read) (`RP:682`); `sentenceTimings` (never filled) (`SB:807`, `SB:868`).
 

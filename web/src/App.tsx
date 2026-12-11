@@ -534,11 +534,6 @@ export function App() {
     setOnboardingStep(null);
   }, []);
 
-  const openSetupGuide = useCallback(() => {
-    setSettingsOpen(false);
-    setOnboardingStep("demo");
-  }, []);
-
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -766,7 +761,6 @@ export function App() {
               <SettingsModal
                 settings={settings}
                 onClose={closeSettings}
-                onOpenSetupGuide={openSetupGuide}
               />
             </Suspense>
           ) : onboardingStep ? (
