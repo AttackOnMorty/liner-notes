@@ -634,11 +634,9 @@ export function App() {
     ducking,
     chatMessages,
   } = snapshot;
-  const needsSetup =
-    (!settings.chatGptSignedIn ||
-      !settings.hasFishApiKey ||
-      !settings.spotifyQueueConnected) &&
-    !currentNote;
+  // Without ChatGPT there are no stories, so the card waits for sign-in. Fish and
+  // Spotify are optional: without them stories show as text or appear mid-song.
+  const needsSetup = !settings.chatGptSignedIn;
   const displayTrack = researchProgress?.track ?? currentNote?.track ?? null;
 
   // The voice owns the button while music ducks down and while it speaks; once it is
@@ -726,14 +724,6 @@ export function App() {
               )}
             </React.Fragment>
           ))
-        ) : !settings.chatGptSignedIn ? (
-          <button
-            type="button"
-            className="ll-source-action"
-            onClick={() => void handleQuickChatGptSignIn()}
-          >
-            Sign in to unlock liner notes →
-          </button>
         ) : null}
       </div>
 
@@ -829,62 +819,19 @@ export function App() {
             {needsSetup ? (
               <section className="ll-onboarding">
                 <div className="ll-onboarding-head">
-                  <h1 className="ll-page-title">Welcome to Liner Notes</h1>
+                  <h1 className="ll-page-title">Sign in with ChatGPT</h1>
                   <div className="ll-onboarding-lede">
-                    Hear the story behind every song you play on Spotify.
+                    Liner Notes looks up each song’s story through your ChatGPT account.
                   </div>
                 </div>
-
-                <div className="ll-setup-step">
-                  <div>
-                    <div className="ll-step-title">1. Sign in with ChatGPT</div>
-                    <div className="ll-hint ll-step-hint">
-                      {settings.chatGptSignedIn
-                        ? "✓ Signed in"
-                        : "Finds each song’s story and answers your questions"}
-                    </div>
-                  </div>
-                  {!settings.chatGptSignedIn && (
-                    <button
-                      className="ll-listen-btn"
-                      disabled={signInBusy}
-                      onClick={() => void handleQuickChatGptSignIn()}
-                    >
-                      {signInBusy ? "Opening…" : "Sign in"}
-                    </button>
-                  )}
-                </div>
-
-                <div className="ll-setup-step">
-                  <div>
-                    <div className="ll-step-title">2. Connect Fish Audio</div>
-                    <div className="ll-hint ll-step-hint">
-                      {settings.hasFishApiKey
-                        ? "✓ Connected"
-                        : "The voice that reads each story · under 1¢ a song"}
-                    </div>
-                  </div>
-                  {!settings.hasFishApiKey && (
-                    <button className="ll-listen-btn" onClick={() => setOnboardingStep("fish")}>
-                      Add key
-                    </button>
-                  )}
-                </div>
-
-                <div className="ll-setup-step">
-                  <div>
-                    <div className="ll-step-title">3. Connect Spotify</div>
-                    <div className="ll-hint ll-step-hint">
-                      {settings.spotifyQueueConnected
-                        ? "✓ Connected"
-                        : "So each story is ready when the song starts · takes ~3 min"}
-                    </div>
-                  </div>
-                  {!settings.spotifyQueueConnected && (
-                    <button className="ll-listen-btn" onClick={() => setOnboardingStep("spotify")}>
-                      Connect
-                    </button>
-                  )}
+                <div>
+                  <button
+                    className="ll-listen-btn"
+                    disabled={signInBusy}
+                    onClick={() => void handleQuickChatGptSignIn()}
+                  >
+                    {signInBusy ? "Opening…" : "Sign in"}
+                  </button>
                 </div>
               </section>
             ) : !displayTrack ? (

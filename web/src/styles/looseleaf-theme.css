@@ -618,22 +618,6 @@
   text-decoration-color: currentColor;
 }
 
-.ll-source-action {
-  background: transparent;
-  border: 0;
-  padding: 0;
-  font-family: inherit;
-  font-size: inherit;
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-style: wavy;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.ll-source-action:hover {
-  text-decoration-color: currentColor;
-}
-
 /* 5. Quiet Bottom Ask Composer & Full-Height Back-of-Card Q&A (zero redundant dashed top divider) */
 .ll-ask-section {
   flex-shrink: 0;
@@ -809,18 +793,6 @@
 }
 
 /* Onboarding Checklist Slips */
-.ll-setup-step {
-  padding: var(--ll-space-5) var(--ll-space-6);
-  border-radius: 8px 11px 9px 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ll-space-5);
-  background: var(--ll-card);
-  border: 1.5px solid var(--ll-ink);
-  box-shadow: 2px 2px 0 rgba(42, 36, 32, 0.78);
-}
-
 /* Settings: a page of the card (replaces its contents), not a floating modal */
 .ll-settings-page {
   gap: var(--ll-space-1);
@@ -951,17 +923,6 @@
   line-height: 1.5;
   color: var(--ll-pencil);
 }
-.ll-step-title {
-  font-size: 16px;
-  font-weight: 700;
-}
-.ll-step-title .ll-hint {
-  font-weight: 400;
-}
-.ll-step-hint {
-  margin-top: var(--ll-space-1);
-}
-
 /* First-run setup guide: a page of the card, like Settings, with a fixed footer */
 .ll-onboard {
   gap: var(--ll-space-6);
@@ -1141,8 +1102,4 @@
 }
 .ll-settings-status {
   margin-top: var(--ll-space-4);
-}
-.ll-setup-step > button {
-  flex-shrink: 0;
-  white-space: nowrap;
 }

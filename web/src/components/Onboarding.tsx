@@ -399,7 +399,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "fish" && (
           <>
             <div className="ll-onboarding-lede">
-              The voice that reads each story · under 1¢ a song
+              The voice that reads each story · under 1¢ a song. Skip it and stories show as text.
             </div>
             <div className="ll-guide-box">
               <div>
@@ -470,7 +470,8 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "spotify" && (
           <>
             <div className="ll-onboarding-lede">
-              So each story is ready when the song starts · takes ~3 min. Needs Spotify Premium.
+              So each story is ready and read as the song starts · takes ~3 min. Needs Spotify
+              Premium. Skip it and stories appear a few seconds into each song.
             </div>
             {!spotifyDone ? (
               <div className="ll-guide-box">
@@ -551,16 +552,31 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
 
         {step === "done" && (
           <>
-            <div className="ll-onboarding-lede">
-              Stories play at the start of songs you’ve queued in Spotify, while the music dips.
-            </div>
-            <div className="ll-onboarding-lede">
-              A song that starts out of the blue still gets its story on the card. Press{" "}
-              <strong>Hear</strong> to listen.
-            </div>
+            {fishDone && spotifyDone ? (
+              <>
+                <div className="ll-onboarding-lede">
+                  Stories play at the start of songs you’ve queued in Spotify, while the music dips.
+                </div>
+                <div className="ll-onboarding-lede">
+                  A song that starts out of the blue still gets its story on the card. Press{" "}
+                  <strong>Hear</strong> to listen.
+                </div>
+              </>
+            ) : (
+              <div className="ll-onboarding-lede">
+                Each song’s story appears on the card a few seconds after it starts.
+                {fishDone && (
+                  <>
+                    {" "}Press <strong>Hear</strong> to listen.
+                  </>
+                )}
+              </div>
+            )}
             {missing.length > 0 && (
               <div className="ll-hint">
-                Still to connect: {missing.join(", ")}. You can finish this any time in Settings.
+                {!fishDone
+                  ? "Add Fish Audio in Settings to hear stories read aloud."
+                  : "Connect Spotify in Settings so stories are read as each song starts."}
               </div>
             )}
           </>
@@ -584,8 +600,9 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
           <button className="ll-listen-btn" onClick={onClose}>
             Start listening
           </button>
-        ) : stepDone ? (
-          <button className="ll-listen-btn" onClick={goNext}>
+        ) : stepDone || step === "chatgpt" ? (
+          // ChatGPT finds the stories, so it is the one step that can't be skipped.
+          <button className="ll-listen-btn" disabled={!stepDone} onClick={goNext}>
             Next
           </button>
         ) : (
