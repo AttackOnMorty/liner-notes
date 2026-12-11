@@ -33,7 +33,7 @@ function CardHeader({ className, rule = "pencil", ref, children, ...props }: Rea
       ref={d.ref as React.Ref<HTMLDivElement>}
       {...d.hostProps}
       className={cn(
-        "@container/card-header relative isolate grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-6 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:border-transparent [.border-b]:pb-6",
+        "@container/card-header relative isolate grid auto-rows-min items-start gap-2 px-6 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:border-transparent [.border-b]:pb-6",
         className
       )}
       {...props}
