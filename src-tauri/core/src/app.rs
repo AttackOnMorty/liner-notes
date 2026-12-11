@@ -21,7 +21,7 @@ use crate::errors::friendly_error;
 use crate::glue::ChatGptCredentials;
 use crate::llm::LlmClient;
 use crate::player::{AudioOut, PlayerBridge};
-use crate::queue::QueueSource;
+use crate::queue::{QueueError, QueueSource};
 use crate::secrets::SecretStore;
 use crate::store::{SettingsPatch, Store};
 use crate::tts::{estimate_duration_sec, synthesize_preview, Tts, VOICE_PREVIEW_NEEDS_KEY};
@@ -35,6 +35,9 @@ pub const NO_NOTE_SELECTED: &str = "No broadcast note selected";
 pub const NO_ACTIVE_NOTE: &str = "No active track note";
 pub const QUESTION_REQUIRED: &str = "Question is required";
 pub const SPOTIFY_NOT_CONNECTED: &str = "Connect Spotify in Settings to read the queue.";
+pub const QUEUE_FORBIDDEN: &str =
+    "Spotify didn’t let Liner Notes read your queue. This needs Spotify Premium.";
+pub const QUEUE_FAILED: &str = "Couldn’t read your Spotify queue. Try again in a moment.";
 pub const DEMO_MISSING: &str = "The demo story isn't included in this build.";
 
 /// `{ durationSec }`.
@@ -338,9 +341,15 @@ impl AppCore {
         if !self.settings()?.spotify_queue_connected {
             return Err(SPOTIFY_NOT_CONNECTED.to_string());
         }
-        Ok(QueueTest {
-            upcoming: self.queue.fetch_upcoming(QUEUE_LOOKAHEAD).await,
-        })
+        let upcoming = self
+            .queue
+            .fetch_upcoming(QUEUE_LOOKAHEAD)
+            .await
+            .map_err(|e| match e {
+                QueueError::Forbidden => QUEUE_FORBIDDEN,
+                QueueError::Failed => QUEUE_FAILED,
+            })?;
+        Ok(QueueTest { upcoming })
     }
 
     /// Onboarding: the bundled demo story card.

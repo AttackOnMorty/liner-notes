@@ -16,7 +16,7 @@ use crate::engine::{EngineDeps, EngineTiming, NotePreparer, RadioEngine};
 use crate::keys::make_track_key;
 use crate::llm::{Aborted, LlmClient, LlmRequest, LlmResponse, UrlCitation};
 use crate::player::{AudioOut, PlayerBridge, PlayerReading, VoiceHandle};
-use crate::queue::QueueSource;
+use crate::queue::{QueueError, QueueSource};
 use crate::research::{PrepareMode, PrepareOptions};
 use crate::secrets::{MemorySecretStore, OAuthProvider, OAuthTokenRecord, SecretStore};
 use crate::store::Store;
@@ -500,6 +500,7 @@ pub struct FakeQueue {
     tracks: Mutex<Vec<SpotifyTrack>>,
     delay: Mutex<Duration>,
     calls: Mutex<Vec<usize>>,
+    fail: Mutex<Option<QueueError>>,
 }
 
 impl FakeQueue {
@@ -508,11 +509,16 @@ impl FakeQueue {
             tracks: Mutex::new(Vec::new()),
             delay: Mutex::new(Duration::ZERO),
             calls: Mutex::new(Vec::new()),
+            fail: Mutex::new(None),
         })
     }
 
     pub fn set(&self, tracks: Vec<SpotifyTrack>) {
         *self.tracks.lock().unwrap() = tracks;
+    }
+
+    pub fn fail_with(&self, err: QueueError) {
+        *self.fail.lock().unwrap() = Some(err);
     }
 
     pub fn set_delay(&self, d: Duration) {
@@ -530,13 +536,16 @@ impl FakeQueue {
 
 #[async_trait]
 impl QueueSource for FakeQueue {
-    async fn fetch_upcoming(&self, limit: usize) -> Vec<SpotifyTrack> {
+    async fn fetch_upcoming(&self, limit: usize) -> Result<Vec<SpotifyTrack>, QueueError> {
         self.calls.lock().unwrap().push(limit);
         let delay = *self.delay.lock().unwrap();
         if !delay.is_zero() {
             sleep(delay).await;
         }
-        self.tracks.lock().unwrap().iter().take(limit).cloned().collect()
+        if let Some(err) = *self.fail.lock().unwrap() {
+            return Err(err);
+        }
+        Ok(self.tracks.lock().unwrap().iter().take(limit).cloned().collect())
     }
 }
 

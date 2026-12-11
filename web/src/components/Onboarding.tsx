@@ -293,6 +293,11 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
     }
   };
 
+  // Read the queue as soon as Spotify is connected, so a failure shows right away.
+  useEffect(() => {
+    if (step === "spotify" && spotifyDone && queueTest === null) void handleTestQueue();
+  }, [step, spotifyDone, queueTest]);
+
   const handleCopyRedirect = async () => {
     try {
       await navigator.clipboard.writeText(SPOTIFY_REDIRECT_URI);
@@ -334,7 +339,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {signIn.error}
       </div>
     ) : signIn.phase === "waiting" ? (
-      <div className="ll-hint">Finish signing in in your browser…</div>
+      <div className="ll-hint">Finish signing in from your browser…</div>
     ) : null;
 
   return (
@@ -377,7 +382,8 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "chatgpt" && (
           <>
             <div className="ll-onboarding-lede">
-              Finds each song’s story and answers your questions.
+              Liner Notes looks up each song’s story with your ChatGPT account. Your browser
+              opens to sign in.
             </div>
             {!chatGptDone && (
               <button
@@ -393,13 +399,17 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
               chatGptDone,
               `Signed in${settings.chatGptEmail ? ` as ${settings.chatGptEmail}` : ""}`
             )}
+            {!chatGptDone && chatGpt.phase === "idle" && !chatGpt.error && (
+              <div className="ll-hint">Sign in to continue.</div>
+            )}
           </>
         )}
 
         {step === "fish" && (
           <>
             <div className="ll-onboarding-lede">
-              The voice that reads each story · under 1¢ a song. Skip it and stories show as text.
+              Fish Audio reads each story aloud. You’ll need a Fish Audio account and an API key.
+              Skip it and stories show as text.
             </div>
             <div className="ll-guide-box">
               <div>
@@ -470,18 +480,20 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "spotify" && (
           <>
             <div className="ll-onboarding-lede">
-              So each story is ready and read as the song starts · takes ~3 min. Needs Spotify
-              Premium. Skip it and stories appear a few seconds into each song.
+              Needs Spotify Premium. Spotify asks you to make a small developer app first (about 3
+              min) — then each story is ready as the song starts. Skip it and each story appears
+              about half a minute into the song.
             </div>
             {!spotifyDone ? (
               <div className="ll-guide-box">
                 <div>
                   <strong>1.</strong> Open{" "}
                   <ExternalLink url={SPOTIFY_DASHBOARD_URL}>Spotify Developer Dashboard</ExternalLink>{" "}
-                  and click <strong>Create app</strong> (select <em>Web API</em>).
+                  and click <strong>Create app</strong>. Any name and description will do.
                 </div>
                 <div>
-                  <strong>2.</strong> Add this Redirect URI and save:
+                  <strong>2.</strong> Paste this into <strong>Redirect URIs</strong>, tick{" "}
+                  <strong>Web API</strong>, then <strong>Save</strong>:
                   <div className="ll-redirect-row">
                     <span className="ll-redirect-uri">{SPOTIFY_REDIRECT_URI}</span>
                     <button
@@ -520,24 +532,23 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
             ) : (
               <div className="ll-guide-box">
                 <div className="ll-onboard-ok">✓ Connected</div>
-                <div>
-                  Read your queue as a test:
-                  <div className="ll-onboard-inline">
-                    <button
-                      className="ll-seg-btn"
-                      disabled={queueTest?.busy === true}
-                      onClick={() => void handleTestQueue()}
-                    >
-                      {queueTest?.busy ? "Testing…" : "Test"}
-                    </button>
-                    {queueTest && !queueTest.busy && queueTest.upcoming && (
+                <div className="ll-onboard-inline">
+                  {queueTest?.busy ? (
+                    <span className="ll-hint">Reading your queue…</span>
+                  ) : (
+                    queueTest?.upcoming && (
                       <span className="ll-onboard-ok ll-onboard-track">
                         {queueTest.upcoming[0]
                           ? `✓ Up next: ${cleanDisplayMeta(queueTest.upcoming[0].name)} · ${queueTest.upcoming[0].artist}`
                           : "✓ Works. Your queue is empty right now."}
                       </span>
-                    )}
-                  </div>
+                    )
+                  )}
+                  {queueTest && !queueTest.busy && (
+                    <button className="ll-seg-btn" onClick={() => void handleTestQueue()}>
+                      Test again
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -564,7 +575,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
               </>
             ) : (
               <div className="ll-onboarding-lede">
-                Each song’s story appears on the card a few seconds after it starts.
+                Each song’s story appears on the card about half a minute after it starts.
                 {fishDone && (
                   <>
                     {" "}Press <strong>Hear</strong> to listen.
@@ -579,6 +590,9 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
                   : "Connect Spotify in Settings so stories are read as each song starts."}
               </div>
             )}
+            <div className="ll-hint">
+              macOS will ask to let Liner Notes control Spotify — click <strong>Allow</strong>.
+            </div>
           </>
         )}
       </div>

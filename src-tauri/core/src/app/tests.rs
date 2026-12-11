@@ -165,6 +165,15 @@ async fn queue_test_needs_spotify_and_reads_four_songs() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn queue_test_says_why_it_failed() {
+    let a = app();
+    a.h.queue.fail_with(QueueError::Forbidden);
+    assert_eq!(a.core.test_spotify_queue().await.unwrap_err(), QUEUE_FORBIDDEN);
+    a.h.queue.fail_with(QueueError::Failed);
+    assert_eq!(a.core.test_spotify_queue().await.unwrap_err(), QUEUE_FAILED);
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_demo_needs_its_bundled_files() {
     let a = app();
     assert_eq!(a.core.get_demo_note().await.unwrap_err(), DEMO_MISSING);

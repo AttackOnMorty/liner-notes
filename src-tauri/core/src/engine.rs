@@ -1549,7 +1549,7 @@ impl RadioEngine {
             return Ok(());
         }
 
-        let queue = self.queue.fetch_upcoming(QUEUE_LOOKAHEAD).await;
+        let queue = self.queue.fetch_upcoming(QUEUE_LOOKAHEAD).await.unwrap_or_default();
 
         let (next_track, key, shared) = {
             let mut st = self.lock();

@@ -1420,13 +1420,12 @@ async fn two_hear_presses_share_one_voicing() {
 #[tokio::test(start_paused = true)]
 async fn errors_are_set_and_cleared_where_v19_did() {
     let (h, e) = setup();
-    h.research.fail_with(Some("Fish Audio synthesis failed (HTTP 401): bad key"));
+    h.research.fail_with(Some("Refresh failed (401)"));
     poll(&h, &e, playing(&track("e1", "Err", "One"), 1.0)).await;
     advance(1_000).await;
     assert_eq!(
         snap(&e).last_error.as_deref(),
-        Some(crate::errors::SESSION_EXPIRED),
-        "open question 7: a Fish 401 reads as a ChatGPT session expiry"
+        Some(crate::errors::SESSION_EXPIRED)
     );
     // A new search clears it.
     h.research.fail_with(None);

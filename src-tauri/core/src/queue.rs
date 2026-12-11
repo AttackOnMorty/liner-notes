@@ -16,9 +16,18 @@ const QUEUE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[async_trait]
 pub trait QueueSource: Send + Sync {
-    /// Up to `limit` upcoming tracks, de-duplicated by artist and title. Empty when Spotify is
-    /// not connected or anything fails (v19 swallowed every queue error).
-    async fn fetch_upcoming(&self, limit: usize) -> Vec<SpotifyTrack>;
+    /// Up to `limit` upcoming tracks, de-duplicated by artist and title. The engine treats
+    /// any failure as an empty queue (as v19 did); the Settings test shows why it failed.
+    async fn fetch_upcoming(&self, limit: usize) -> Result<Vec<SpotifyTrack>, QueueError>;
+}
+
+/// Why the queue couldn't be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueueError {
+    /// Spotify answered 403: the account can't use this endpoint (Premium is required).
+    Forbidden,
+    /// Not connected, a token that can't be refreshed, a network failure or another status.
+    Failed,
 }
 
 #[derive(Deserialize)]
@@ -145,28 +154,26 @@ impl SpotifyQueue {
 
 #[async_trait]
 impl QueueSource for SpotifyQueue {
-    async fn fetch_upcoming(&self, limit: usize) -> Vec<SpotifyTrack> {
-        let Some(token) = self.auth.valid_token().await else {
-            return Vec::new();
-        };
-        let Ok(mut res) = self.get_queue(&token).await else {
-            return Vec::new();
-        };
+    async fn fetch_upcoming(&self, limit: usize) -> Result<Vec<SpotifyTrack>, QueueError> {
+        let token = self.auth.valid_token().await.ok_or(QueueError::Failed)?;
+        let mut res = self.get_queue(&token).await.map_err(|_| QueueError::Failed)?;
         if res.status() == reqwest::StatusCode::UNAUTHORIZED {
-            let Some(fresh) = self.auth.refresh_after_unauthorized(&token).await else {
-                return Vec::new();
-            };
-            let Ok(retry) = self.get_queue(&fresh).await else {
-                return Vec::new();
-            };
-            res = retry;
+            let fresh = self
+                .auth
+                .refresh_after_unauthorized(&token)
+                .await
+                .ok_or(QueueError::Failed)?;
+            res = self.get_queue(&fresh).await.map_err(|_| QueueError::Failed)?;
+        }
+        if res.status() == reqwest::StatusCode::FORBIDDEN {
+            return Err(QueueError::Forbidden);
         }
         if !res.status().is_success() {
-            return Vec::new();
+            return Err(QueueError::Failed);
         }
         match tokio::time::timeout(QUEUE_TIMEOUT, res.bytes()).await {
-            Ok(Ok(body)) => parse_queue(&body, limit),
-            _ => Vec::new(),
+            Ok(Ok(body)) => Ok(parse_queue(&body, limit)),
+            _ => Err(QueueError::Failed),
         }
     }
 }
@@ -277,7 +284,7 @@ mod tests {
             Some(crate::auth::now_ms() + 3_600_000),
         ));
 
-        let tracks = queue.fetch_upcoming(4).await;
+        let tracks = queue.fetch_upcoming(4).await.unwrap();
         assert_eq!(tracks.len(), 3);
         let targets: Vec<String> = server.requests().iter().map(|r| r.target.clone()).collect();
         assert_eq!(
@@ -294,19 +301,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failures_give_an_empty_queue() {
+    async fn failures_are_reported() {
         let server = MockServer::start(|req| match req.target.as_str() {
             "/api/token" => Reply::text(400, "invalid_grant"),
             _ => Reply::text(401, "nope"),
         })
         .await;
         let (queue, store) = setup(&server).await;
-        assert!(queue.fetch_upcoming(4).await.is_empty()); // not connected
+        assert_eq!(queue.fetch_upcoming(4).await, Err(QueueError::Failed)); // not connected
         assert!(server.requests().is_empty());
 
         store.save(&spotify_record("stale", None));
-        assert!(queue.fetch_upcoming(4).await.is_empty());
+        assert_eq!(queue.fetch_upcoming(4).await, Err(QueueError::Failed));
         assert_eq!(server.requests().len(), 2); // queue (401) + refresh (400), no retry
         assert!(store.get(Provider::Spotify).is_some()); // v19 never deleted Spotify tokens on refresh failure
+    }
+
+    #[tokio::test]
+    async fn a_403_says_the_account_is_not_allowed() {
+        let server = MockServer::start(|_| {
+            Reply::json(403, serde_json::json!({ "error": { "status": 403, "message": "Premium required" } }))
+        })
+        .await;
+        let (queue, store) = setup(&server).await;
+        store.save(&spotify_record("ok", Some(crate::auth::now_ms() + 3_600_000)));
+        assert_eq!(queue.fetch_upcoming(4).await, Err(QueueError::Forbidden));
     }
 }

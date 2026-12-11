@@ -434,7 +434,7 @@ impl Callback {
                         render_oauth_result_page(
                             false,
                             "Spotify connection canceled",
-                            "No worries — you can connect Spotify Queue anytime from Settings.",
+                            "No worries — you can connect Spotify anytime from Settings.",
                         )
                     } else {
                         render_oauth_result_page(
@@ -645,7 +645,7 @@ mod tests {
         assert_eq!(res.status(), 400);
         let html = res.text().await.unwrap();
         assert!(html.contains("Spotify connection canceled"));
-        assert!(html.contains("No worries — you can connect Spotify Queue anytime from Settings."));
+        assert!(html.contains("No worries — you can connect Spotify anytime from Settings."));
         assert_eq!(session.finished().await, Err(SignInError::Denied));
         assert!(store.get(Provider::Spotify).is_none());
         std::net::TcpListener::bind(("127.0.0.1", port)).expect("port released");

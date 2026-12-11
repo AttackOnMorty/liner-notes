@@ -5,12 +5,15 @@
 //! Both read the JavaScript error *message*. Rust errors word some failures
 //! differently (a reqwest error names the URL, the Responses timeout is its own
 //! type), so [`js_message`] first maps those to the message Node would have
-//! thrown, keeping the matching order and its quirks (a Fish Audio HTTP 401 reads
-//! as an expired ChatGPT session, because the `401` check comes first).
+//! thrown, keeping the matching order. Fish Audio's key and credit failures are
+//! told apart first, so a bad Fish key never reads as an expired ChatGPT session.
 
 use crate::llm::ResponsesTimeout;
+use crate::tts::TtsError;
 
-pub const SESSION_EXPIRED: &str = "Session expired — sign in with ChatGPT again in Settings.";
+pub const SESSION_EXPIRED: &str = "Your ChatGPT sign-in has ended. Sign in again to keep finding stories.";
+pub const FISH_KEY_REJECTED: &str = "Fish Audio didn’t accept this key. Check it and paste it again.";
+pub const FISH_NO_CREDIT: &str = "Your Fish Audio account is out of credit. Top it up, then try again.";
 pub const LOOKUP_FAILED: &str = "Couldn’t look up the story right now — try refreshing in a moment.";
 pub const VOICE_FAILED: &str = "Couldn’t prepare the voice for this story.";
 pub const NETWORK_FAILED: &str = "Couldn’t reach the network — check your connection and try again.";
@@ -61,8 +64,17 @@ pub fn friendly_message(raw: &str) -> &'static str {
     }
 }
 
-/// `toUserFriendlyError(err)`.
+/// `toUserFriendlyError(err)`, after Fish Audio's key (401/403) and credit (402) failures.
 pub fn friendly_error(err: &anyhow::Error) -> String {
+    for cause in err.chain() {
+        if let Some(TtsError::Http { status, .. }) = cause.downcast_ref::<TtsError>() {
+            match status {
+                401 | 403 => return FISH_KEY_REJECTED.to_string(),
+                402 => return FISH_NO_CREDIT.to_string(),
+                _ => {}
+            }
+        }
+    }
     friendly_message(&js_message(err)).to_string()
 }
 
@@ -77,7 +89,6 @@ pub fn is_abort_error(err: &anyhow::Error) -> bool {
 mod tests {
     use super::*;
     use crate::llm::Aborted;
-    use crate::tts::TtsError;
     use anyhow::anyhow;
 
     #[test]
@@ -109,13 +120,18 @@ mod tests {
     }
 
     #[test]
-    fn fish_401_reads_as_an_expired_chatgpt_session_like_v19() {
-        let err: anyhow::Error = TtsError::Http {
-            status: 401,
-            body: "invalid api key".into(),
-        }
-        .into();
-        assert_eq!(friendly_error(&err), SESSION_EXPIRED);
+    fn fish_key_and_credit_failures_name_fish_audio() {
+        let fish = |status| -> anyhow::Error {
+            TtsError::Http {
+                status,
+                body: "nope".into(),
+            }
+            .into()
+        };
+        assert_eq!(friendly_error(&fish(401)), FISH_KEY_REJECTED);
+        assert_eq!(friendly_error(&fish(403)), FISH_KEY_REJECTED);
+        assert_eq!(friendly_error(&fish(402)), FISH_NO_CREDIT);
+        assert_eq!(friendly_error(&fish(500)), VOICE_FAILED);
     }
 
     #[test]
