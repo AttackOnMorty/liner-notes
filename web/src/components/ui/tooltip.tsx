@@ -45,7 +45,7 @@ function TooltipContent({
   className,
   sideOffset = 1,
   collisionPadding = 8,
-  stock = "sticky-yellow",
+  stock = "slip",
   tilt = true,
   arrow = true,
   seed: seedProp,
