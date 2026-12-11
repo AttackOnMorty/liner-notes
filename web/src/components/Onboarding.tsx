@@ -15,7 +15,7 @@ import {
   testSpotifyQueue,
   updateSettings,
 } from "../api";
-import { cleanDisplayMeta, formatClock } from "../format";
+import { cleanDisplayMeta, formatClock, formatShortSourceLabel } from "../format";
 import { FISH_API_KEYS_URL, SPOTIFY_DASHBOARD_URL, SPOTIFY_REDIRECT_URI } from "../links";
 import { useTimedPlayback } from "../usePlayback";
 
@@ -109,6 +109,16 @@ function DemoCard({
   const hlStart = highlightPhrase ? script.indexOf(highlightPhrase) : -1;
   const hlEnd = hlStart >= 0 && highlightPhrase ? hlStart + highlightPhrase.length : -1;
 
+  const sources: Array<{ label: string; fullLabel: string; url?: string }> = [];
+  const seen = new Set<string>();
+  for (const fact of note.verifiedFacts) {
+    const label = formatShortSourceLabel(fact.sourceLabel, fact.sourceUrl);
+    if (!label || seen.has(label.toLowerCase())) continue;
+    seen.add(label.toLowerCase());
+    sources.push({ label, fullLabel: fact.sourceLabel, url: fact.sourceUrl });
+    if (sources.length >= 2) break;
+  }
+
   const timeSec = playing ? remainingSec : note.audioDurationSec;
 
   return (
@@ -152,6 +162,31 @@ function DemoCard({
             </>
           )}
         </div>
+        {sources.length > 0 && (
+          <div className="ll-sources">
+            {sources.map((src, idx) => (
+              <React.Fragment key={idx}>
+                {idx > 0 && <span className="ll-source-sep" aria-hidden="true">·</span>}
+                {src.url ? (
+                  <a
+                    href={src.url}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (src.url) void openExternalUrl(src.url);
+                    }}
+                    className="ll-source-link"
+                    title={src.fullLabel}
+                  >
+                    <span className="ll-source-text">{src.label}</span>
+                    <span className="ll-source-arrow" aria-hidden="true">↗</span>
+                  </a>
+                ) : (
+                  <span className="ll-source-text">{src.label}</span>
+                )}
+              </React.Fragment>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -379,7 +414,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "demo" && (
           <>
             <div className="ll-onboarding-lede">
-              Liner Notes tells each song’s real story as it starts in Spotify. Like this:
+              Each song’s real story, read as it starts:
             </div>
             {demoNote ? (
               <DemoCard
