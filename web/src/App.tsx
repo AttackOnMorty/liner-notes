@@ -996,7 +996,7 @@ export function App() {
       <Card key="front" className="min-h-0 flex-1">
         {/* Cover first, then title, as on the welcome sample and in music players. */}
         <CardHeader>
-          <div className="flex items-start gap-4">
+          <div className="flex items-center gap-4">
             <div className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-sm bg-paper-shade text-muted-foreground">
               {showCoverImage ? (
                 <img
