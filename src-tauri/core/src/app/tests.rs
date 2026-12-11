@@ -315,3 +315,11 @@ async fn get_snapshot_returns_the_current_state_without_waiting_for_an_event() {
     assert_eq!(full.current_note.as_ref().unwrap().id, n.id);
     assert_eq!(full, a.core.subscribe_snapshots().borrow().clone());
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_spotify_prompt_waits_until_the_ui_allows_it() {
+    let a = app();
+    assert!(!a.h.player.prompt_allowed(), "no prompt at launch");
+    a.core.allow_spotify_prompt();
+    assert!(a.h.player.prompt_allowed());
+}

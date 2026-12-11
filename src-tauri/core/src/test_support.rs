@@ -3,7 +3,7 @@
 //! scripted queue and a scripted LLM. No network, no Apple Events.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -110,6 +110,7 @@ pub struct FakePlayer {
     bridge_error: Mutex<Option<String>>,
     read_delay: Mutex<Duration>,
     reads: AtomicUsize,
+    prompt_allowed: AtomicBool,
     sets: Mutex<Vec<u8>>,
     changes: watch::Sender<u64>,
 }
@@ -128,6 +129,7 @@ impl FakePlayer {
             bridge_error: Mutex::new(None),
             read_delay: Mutex::new(Duration::ZERO),
             reads: AtomicUsize::new(0),
+            prompt_allowed: AtomicBool::new(false),
             sets: Mutex::new(Vec::new()),
             changes: watch::Sender::new(0),
         })
@@ -163,6 +165,10 @@ impl FakePlayer {
 
     pub fn reads(&self) -> usize {
         self.reads.load(Ordering::SeqCst)
+    }
+
+    pub fn prompt_allowed(&self) -> bool {
+        self.prompt_allowed.load(Ordering::SeqCst)
     }
 
     pub fn volume(&self) -> f64 {
@@ -201,6 +207,10 @@ impl PlayerBridge for FakePlayer {
 
     fn subscribe_changes(&self) -> watch::Receiver<u64> {
         self.changes.subscribe()
+    }
+
+    fn allow_permission_prompt(&self) {
+        self.prompt_allowed.store(true, Ordering::SeqCst);
     }
 }
 

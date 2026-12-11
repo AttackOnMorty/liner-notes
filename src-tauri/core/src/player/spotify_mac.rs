@@ -42,6 +42,21 @@ const HINT_DEBOUNCE: Duration = Duration::from_millis(15);
 /// `pumpWorkerQueue`, and the 6000ms `runAppleScript` timeout).
 const APPLE_EVENT_TIMEOUT_SECS: f64 = 6.0;
 
+/// `AEDeterminePermissionToAutomateTarget` results (AEDataModel.h, MacErrors.h).
+const ERR_AE_EVENT_NOT_PERMITTED: i32 = -1743;
+const ERR_AE_EVENT_WOULD_REQUIRE_USER_CONSENT: i32 = -1744;
+const TYPE_WILD_CARD: u32 = fcc(b"****");
+
+#[link(name = "CoreServices", kind = "framework")]
+extern "C" {
+    fn AEDeterminePermissionToAutomateTarget(
+        target: *const std::ffi::c_void,
+        event_class: u32,
+        event_id: u32,
+        ask_user_if_needed: u8,
+    ) -> i32;
+}
+
 /// Shown when macOS refuses the Automation permission (`handleStateError`).
 const PERMISSION_ERROR: &str = "Allow Liner Notes to read Spotify: System Settings → Privacy & Security → Automation → Liner Notes.";
 
@@ -95,6 +110,7 @@ enum Msg {
         reply: oneshot::Sender<Result<()>>,
     },
     PlaybackChanged,
+    AllowPermissionPrompt,
     Quit,
 }
 
@@ -192,6 +208,10 @@ impl PlayerBridge for SpotifyMacPlayer {
         self.last_bridge_error.lock().unwrap().clone()
     }
 
+    fn allow_permission_prompt(&self) {
+        let _ = self.tx.send(Msg::AllowPermissionPrompt);
+    }
+
     fn subscribe_changes(&self) -> watch::Receiver<u64> {
         self.changes.subscribe()
     }
@@ -205,7 +225,11 @@ fn apple_events_thread(
     changes: &watch::Sender<u64>,
 ) {
     let observer = autoreleasepool(|_| observe_playback_changes(hint_tx));
-    let mut spotify = AppleEventSpotify { pid: None };
+    let mut spotify = AppleEventSpotify {
+        pid: None,
+        may_prompt: false,
+        allowed: false,
+    };
     let mut cache = TrackCache::default();
     let mut hint_deadline: Option<Instant> = None;
 
@@ -230,6 +254,7 @@ fn apple_events_thread(
         match msg {
             // Each notification restarts the debounce, like clearTimeout + setTimeout.
             Msg::PlaybackChanged => hint_deadline = Some(Instant::now() + HINT_DEBOUNCE),
+            Msg::AllowPermissionPrompt => spotify.may_prompt = true,
             Msg::Quit => break,
             Msg::State {
                 include_track,
@@ -270,6 +295,12 @@ fn observe_playback_changes(
 /// Spotify scripting over Apple Events addressed by process id.
 struct AppleEventSpotify {
     pid: Option<i32>,
+    /// macOS may show the Automation prompt. Until the UI allows it, an
+    /// undecided permission reads as a transient error: a plain send would
+    /// prompt on every poll, and each 6s timeout withdraws and re-shows it.
+    may_prompt: bool,
+    /// The permission was granted; checked again only after a refusal.
+    allowed: bool,
 }
 
 impl AppleEventSpotify {
@@ -284,13 +315,13 @@ impl AppleEventSpotify {
         Ok(())
     }
 
-    fn get_app_property(&self, property: u32) -> Result<Option<Retained<NSAppleEventDescriptor>>> {
+    fn get_app_property(&mut self, property: u32) -> Result<Option<Retained<NSAppleEventDescriptor>>> {
         let spec = property_specifier(property, &NSAppleEventDescriptor::nullDescriptor())?;
         self.get(&spec)
     }
 
     fn get_track_property(
-        &self,
+        &mut self,
         property: u32,
     ) -> Result<Option<Retained<NSAppleEventDescriptor>>> {
         let track = property_specifier(P_CURRENT_TRACK, &NSAppleEventDescriptor::nullDescriptor())?;
@@ -299,7 +330,7 @@ impl AppleEventSpotify {
     }
 
     fn get(
-        &self,
+        &mut self,
         spec: &NSAppleEventDescriptor,
     ) -> Result<Option<Retained<NSAppleEventDescriptor>>> {
         let reply = self.send(K_AE_GET_DATA, spec, None)?;
@@ -307,13 +338,34 @@ impl AppleEventSpotify {
     }
 
     fn send(
-        &self,
+        &mut self,
         event_id: u32,
         direct: &NSAppleEventDescriptor,
         data: Option<&NSAppleEventDescriptor>,
     ) -> Result<Retained<NSAppleEventDescriptor>> {
         let pid = self.pid.ok_or_else(|| anyhow!("Spotify is not running"))?;
         let target = NSAppleEventDescriptor::descriptorWithProcessIdentifier(pid);
+        if !self.allowed {
+            // SAFETY: `aeDesc` points into `target`, which outlives the call. With
+            // asking allowed this blocks until the user answers, with no timeout,
+            // so the prompt is shown once.
+            let status = unsafe {
+                AEDeterminePermissionToAutomateTarget(
+                    target.aeDesc().cast(),
+                    TYPE_WILD_CARD,
+                    TYPE_WILD_CARD,
+                    u8::from(self.may_prompt),
+                )
+            };
+            match status {
+                0 => self.allowed = true,
+                ERR_AE_EVENT_WOULD_REQUIRE_USER_CONSENT => {
+                    bail!("Apple Event error {status}: waiting to ask for permission")
+                }
+                ERR_AE_EVENT_NOT_PERMITTED => bail!("Apple Event error {status}: Not authorized"),
+                _ => bail!("Apple Event error {status}"),
+            }
+        }
         let event = NSAppleEventDescriptor::appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID(
             K_AE_CORE_SUITE,
             event_id,
@@ -325,18 +377,19 @@ impl AppleEventSpotify {
         if let Some(data) = data {
             event.setParamDescriptor_forKeyword(data, KEY_AE_DATA);
         }
-        let reply = event
-            .sendEventWithOptions_timeout_error(
-                NSAppleEventSendOptions::DefaultOptions,
-                APPLE_EVENT_TIMEOUT_SECS,
-            )
-            .map_err(|e| {
-                anyhow!(
-                    "Apple Event error {}: {}",
-                    e.code(),
-                    e.localizedDescription()
-                )
-            })?;
+        let reply = match event.sendEventWithOptions_timeout_error(
+            NSAppleEventSendOptions::DefaultOptions,
+            APPLE_EVENT_TIMEOUT_SECS,
+        ) {
+            Ok(reply) => reply,
+            Err(e) => {
+                // Revoked in System Settings: check (without asking) next time.
+                if e.code() == ERR_AE_EVENT_NOT_PERMITTED as isize {
+                    self.allowed = false;
+                }
+                bail!("Apple Event error {}: {}", e.code(), e.localizedDescription());
+            }
+        };
         if let Some(errn) = reply.paramDescriptorForKeyword(KEY_ERROR_NUMBER) {
             let code = errn.int32Value();
             if code != 0 {

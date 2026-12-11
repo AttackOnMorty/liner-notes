@@ -122,6 +122,11 @@ export async function playDemo(): Promise<{ durationSec: number }> {
   return await call<{ durationSec: number }>("play_demo");
 }
 
+/** Lets macOS ask about controlling Spotify; until then the app doesn't read it. */
+export async function allowSpotifyPrompt(): Promise<void> {
+  await call("allow_spotify_prompt");
+}
+
 export async function getDemoNote(): Promise<BroadcastNote> {
   return await call<BroadcastNote>("get_demo_note");
 }

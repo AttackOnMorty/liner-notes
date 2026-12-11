@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { RadioSnapshot, SentenceTiming } from "../../shared/types";
 import {
+  allowSpotifyPrompt,
   askDj,
   fetchSnapshot,
   listenCurrentNote,
@@ -522,7 +523,10 @@ export function App() {
     const s = snapshot.settings;
     const incomplete =
       !s.hasFishApiKey || !s.chatGptSignedIn || !s.spotifyQueueConnected;
+    // macOS asks about controlling Spotify once the guide is out of the way,
+    // so the prompt never covers the welcome screen.
     if (incomplete && !onboardingDismissed()) setOnboardingStep("demo");
+    else void allowSpotifyPrompt();
   }, [snapshot]);
 
   const closeOnboarding = useCallback(() => {
@@ -532,6 +536,7 @@ export function App() {
       // Ignore storage errors
     }
     setOnboardingStep(null);
+    void allowSpotifyPrompt();
   }, []);
 
   useEffect(() => {

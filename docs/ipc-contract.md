@@ -32,3 +32,4 @@ Errors: a failing command rejects with a plain string message, already user-frie
 | `test_spotify_queue` | – | `{ upcoming: SpotifyTrack[] }` | Read the queue once with the connected Spotify account |
 | `play_demo` | – | `{ durationSec: number }` | Play the bundled demo story audio (no accounts needed) |
 | `get_demo_note` | – | `BroadcastNote` | The bundled demo story card |
+| `allow_spotify_prompt` | – | – | Lets macOS ask to control Spotify; called when the onboarding closes, or at launch when it doesn't open |

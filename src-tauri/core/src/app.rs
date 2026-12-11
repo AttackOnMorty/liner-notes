@@ -96,6 +96,7 @@ pub struct AppCore {
     tts: Arc<dyn Tts>,
     audio: Arc<dyn AudioOut>,
     queue: Arc<dyn QueueSource>,
+    player: Arc<dyn PlayerBridge>,
     resources_dir: Option<PathBuf>,
     /// The voice preview or demo clip playing, so a new one (or shutdown) stops it.
     unducked_clip: Mutex<Option<CancellationToken>>,
@@ -166,7 +167,7 @@ impl AppCore {
         let engine = RadioEngine::new(EngineDeps {
             store: parts.store.clone(),
             secrets: parts.secrets.clone(),
-            player: parts.player,
+            player: parts.player.clone(),
             audio: parts.audio.clone(),
             queue: parts.queue.clone(),
             research: parts.research,
@@ -191,9 +192,16 @@ impl AppCore {
             tts: parts.tts,
             audio: parts.audio,
             queue: parts.queue,
+            player: parts.player,
             resources_dir: parts.resources_dir,
             unducked_clip: Mutex::new(None),
         }))
+    }
+
+    /// The UI is ready for macOS to ask about controlling Spotify: when the
+    /// onboarding closes, or at launch once set up.
+    pub fn allow_spotify_prompt(&self) {
+        self.player.allow_permission_prompt();
     }
 
     pub fn start_polling(&self) {

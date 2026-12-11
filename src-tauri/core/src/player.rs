@@ -89,6 +89,11 @@ pub trait PlayerBridge: Send + Sync {
     /// (`getLastBridgeError`). Cleared by the next successful read.
     fn last_bridge_error(&self) -> Option<String>;
 
+    /// Lets macOS ask for the Automation permission on the next read. Until then
+    /// an undecided permission reads as a transient error, so the prompt only
+    /// appears when the UI is ready to explain it.
+    fn allow_permission_prompt(&self) {}
+
     /// Bumped (debounced) whenever the player reports a playback change, so the
     /// engine can poll at once instead of waiting for its next tick
     /// (`onPlaybackHint` in spotify-bridge.ts).

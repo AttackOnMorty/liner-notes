@@ -118,6 +118,11 @@ async fn play_demo(core: State<'_, Core>) -> CmdResult<PlaybackStarted> {
 }
 
 #[tauri::command]
+fn allow_spotify_prompt(core: State<'_, Core>) {
+    core.0.allow_spotify_prompt();
+}
+
+#[tauri::command]
 async fn get_demo_note(core: State<'_, Core>) -> CmdResult<BroadcastNote> {
     core.0.get_demo_note().await
 }
@@ -151,7 +156,8 @@ pub fn run() {
             test_fish_voice,
             test_spotify_queue,
             play_demo,
-            get_demo_note
+            get_demo_note,
+            allow_spotify_prompt
         ])
         .setup(|app| {
             let config = AppConfig {
