@@ -4,7 +4,7 @@ A small macOS window that tells you the story behind the song playing in Spotify
 
 https://github.com/user-attachments/assets/DEMO_VIDEO_ID
 
-<sub>Sound on. Spotify starts Beach House's "Space Song", the music dips while its story is read, then comes back up.</sub>
+<sub>Sound on. Mazzy Star's "Look On Down From The Bridge" starts in Spotify; the music dips while its story is read, then comes back up.</sub>
 
 Each story is researched with web search, kept only when it rests on facts with a working source link, and voiced with Fish Audio. While it is read, Spotify's volume dips and then comes back. Sources are on the card, so you can check every claim.
 
