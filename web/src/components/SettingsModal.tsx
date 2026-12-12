@@ -195,9 +195,9 @@ export function SettingsModal({
       <ScrollArea className="min-h-0 flex-1">
       <CardContent className="pb-1">
         <FieldGroup>
-          {/* Sound: the one thing you come back to adjust */}
+          {/* Stories: how they sound (adjusted often, so first) and what language they're in */}
           <FieldSet>
-            <FieldLegend>Sound</FieldLegend>
+            <FieldLegend>Stories</FieldLegend>
             <Field>
               <div className="flex items-baseline justify-between gap-3">
                 <FieldLabel id={`${ids}-duck`}>Music volume during stories</FieldLabel>
@@ -216,7 +216,7 @@ export function SettingsModal({
             </Field>
             <Field orientation="horizontal">
               <FieldContent>
-                <FieldTitle>Story language</FieldTitle>
+                <FieldTitle>Language</FieldTitle>
               </FieldContent>
               <div role="group" aria-label="Story language" className="flex gap-1.5">
                 {STORY_LANGUAGES.map(({ value, label }) => (
