@@ -18,7 +18,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
-import type { AppSettings } from "../../../shared/types";
+import type { AppSettings, StoryLanguage } from "../../../shared/types";
 import {
   disconnectSpotifyQueue,
   openExternalUrl,
@@ -55,6 +55,11 @@ function connected(text: string) {
     </span>
   );
 }
+
+const STORY_LANGUAGES: Array<{ value: StoryLanguage; label: string }> = [
+  { value: "en", label: "English" },
+  { value: "zh", label: "中文" },
+];
 
 export function SettingsModal({
   settings,
@@ -208,6 +213,25 @@ export function SettingsModal({
                 value={[settings.duckingRatio]}
                 onValueChange={([v]) => void updateSettings({ duckingRatio: v })}
               />
+            </Field>
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldTitle>Story language</FieldTitle>
+                <FieldDescription>Stories, the voice and answers</FieldDescription>
+              </FieldContent>
+              <div role="group" aria-label="Story language" className="flex gap-1.5">
+                {STORY_LANGUAGES.map(({ value, label }) => (
+                  <Button
+                    key={value}
+                    size="sm"
+                    variant={settings.storyLanguage === value ? "default" : "outline"}
+                    aria-pressed={settings.storyLanguage === value}
+                    onClick={() => void updateSettings({ storyLanguage: value })}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
             </Field>
           </FieldSet>
 

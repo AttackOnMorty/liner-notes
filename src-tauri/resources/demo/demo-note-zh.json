@@ -1,0 +1,44 @@
+{
+  "id": "demo-look-on-down-from-the-bridge-zh",
+  "trackKey": "mazzy star::look on down from the bridge",
+  "track": {
+    "id": "010ALbbh5KlQ4fKWgSdhRd",
+    "name": "Look On Down From The Bridge",
+    "artist": "Mazzy Star",
+    "album": "Among My Swan",
+    "artworkUrl": "https://i.scdn.co/image/ab67616d0000b27340f8e560e743f9b5d382c0af",
+    "spotifyUrl": "spotify:track:010ALbbh5KlQ4fKWgSdhRd",
+    "durationSec": 288,
+    "year": 1996
+  },
+  "tier": "A",
+  "hookDimension": "Television callback",
+  "script": "《瑞克和莫蒂》第一季里，Mazzy Star 的《Look On Down From The Bridge》响起时，瑞克和莫蒂正在埋葬另一个宇宙里的自己。六季之后，这首歌又回来了：瑞克终于报了仇，心里却只剩一片空荡。",
+  "highlightPhrase": "埋葬另一个宇宙里的自己",
+  "verifiedFacts": [
+    {
+      "claim": "Mazzy Star's “Look On Down From The Bridge” closes the first-season Rick and Morty episode “Rick Potion #9,” in which Rick and Morty bury their dead counterparts from another universe and take their places.",
+      "category": "listening_cue",
+      "sourceLabel": "ComicBook.com",
+      "sourceUrl": "https://comicbook.com/anime/news/rick-and-morty-season-7-end-song-season-1-callback/",
+      "confidence": "high"
+    },
+    {
+      "claim": "Rick and Morty brings back Mazzy Star's “Look On Down From The Bridge” at the end of the seventh-season episode “Unmortricken,” when Rick is left feeling empty after finally getting revenge on Rick Prime.",
+      "category": "listening_cue",
+      "sourceLabel": "Inverse",
+      "sourceUrl": "https://www.inverse.com/entertainment/rick-morty-season-7-episode-5-recap",
+      "confidence": "high"
+    }
+  ],
+  "voiceId": "fish_yuwei",
+  "audioUrl": "demo/demo-note-zh.mp3",
+  "audioDurationSec": 17.63,
+  "accentPalette": [
+    "#57333e",
+    "#2b3e4f",
+    "#241d26"
+  ],
+  "createdAt": "2026-12-11T05:29:41.746Z",
+  "sourceMode": "live_research"
+}

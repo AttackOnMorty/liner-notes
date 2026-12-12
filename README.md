@@ -16,6 +16,7 @@ Each story is researched with web search, kept only when it rests on facts with 
 - **Nothing is read late in a song**, and songs without a solid, sourced story are never read aloud.
 - **The speaker button at the top turns reading aloud off**: stories then stay on the card, and **Hear** still reads them.
 - You can ask follow-up questions about the current song in the chat box.
+- **Stories come in English or Chinese (中文)**, set under Settings → Story language. The voice and the chat answers follow it. It starts in Chinese if that is your Mac's first language.
 
 ## Requirements
 

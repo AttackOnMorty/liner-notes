@@ -5,10 +5,11 @@ use std::sync::Arc;
 
 use super::*;
 use crate::errors::LOOKUP_FAILED;
+use crate::research::is_readable;
 use crate::glue::AppTokenStore;
 use crate::secrets::OAuthProvider;
 use crate::test_support::*;
-use crate::types::{DuckingPhase, StoryTier};
+use crate::types::{DuckingPhase, StoryTier, VoiceId};
 
 struct App {
     h: Harness,
@@ -221,6 +222,19 @@ async fn the_shipped_demo_story_loads_and_plays() {
     assert!(note.audio_duration_sec.is_some());
     a.core.play_demo().await.unwrap();
     assert_eq!(a.h.audio.plays(), vec![shipped.join(DEMO_AUDIO_FILE)]);
+
+    // In Chinese, the same story in Chinese, read by the Chinese voice.
+    let patch = SettingsPatch {
+        story_language: Some(StoryLanguage::Zh),
+        ..Default::default()
+    };
+    a.core.update_settings(patch).await.unwrap();
+    let zh = a.core.get_demo_note().await.unwrap();
+    assert_eq!(zh.voice_id, VoiceId::FishYuwei);
+    assert_eq!(zh.verified_facts, note.verified_facts);
+    assert!(is_readable(&zh.script, StoryLanguage::Zh));
+    a.core.play_demo().await.unwrap();
+    assert_eq!(a.h.audio.plays()[1], shipped.join(DEMO_AUDIO_FILE_ZH));
 }
 
 #[tokio::test(start_paused = true)]
@@ -351,4 +365,63 @@ async fn spotify_access_is_read_and_asked_through_the_player() {
     a.h.player.set_access(PlayerAccess::Allowed);
     assert_eq!(a.core.spotify_access(true).await, PlayerAccess::Allowed);
     assert_eq!(a.h.player.access_asks(), vec![false, true]);
+}
+
+// LANG-02, LANG-03: switching the story language puts the live song's story in
+// that language on the card, reusing a saved one or making one, and never reads it.
+#[tokio::test(start_paused = true)]
+async fn switching_language_shows_the_story_in_that_language_without_reading_it() {
+    let a = app();
+    let t = track("lang", "Lang", "Song");
+    a.h.ready_note(&t, "en", StoryTier::A);
+    a.h.player.set(playing(&t, 0.5));
+    a.core.start_polling();
+    advance(1_000).await;
+    assert_eq!(a.core.engine().current_note().unwrap().id, "en");
+    let plays = a.h.audio.play_count();
+    let to = |language| SettingsPatch {
+        story_language: Some(language),
+        ..Default::default()
+    };
+
+    let s = a.core.update_settings(to(StoryLanguage::Zh)).await.unwrap();
+    assert_eq!(s.voice_id, VoiceId::FishYuwei);
+    advance(1_000).await;
+    let zh = a.core.engine().current_note().unwrap();
+    assert_eq!(zh.voice_id, VoiceId::FishYuwei);
+    assert_eq!(a.h.research.track_ids(), vec!["lang"]);
+
+    a.core.update_settings(to(StoryLanguage::En)).await.unwrap();
+    advance(1_000).await;
+    assert_eq!(a.core.engine().current_note().unwrap().id, "en");
+
+    a.core.update_settings(to(StoryLanguage::Zh)).await.unwrap();
+    advance(1_000).await;
+    assert_eq!(a.core.engine().current_note().unwrap().id, zh.id);
+    assert_eq!(a.h.research.track_ids().len(), 1, "the saved Chinese story is reused");
+    assert_eq!(a.h.audio.play_count(), plays);
+}
+
+// LANG-01
+#[test]
+fn the_first_preferred_mac_language_picks_the_default() {
+    assert_eq!(
+        story_language_for("(\n    \"zh-Hans-CN\",\n    \"en-AU\"\n)\n"),
+        StoryLanguage::Zh
+    );
+    assert_eq!(
+        story_language_for("(\n    \"en-US\",\n    \"zh-Hans-AU\"\n)\n"),
+        StoryLanguage::En
+    );
+    assert_eq!(story_language_for(""), StoryLanguage::En);
+}
+
+#[test]
+fn the_default_language_is_only_written_once() {
+    let h = Harness::new(&Options::default());
+    let s = h.store.clone();
+    // Settings already saved (an existing install) keep their language too.
+    s.set_default_story_language(StoryLanguage::Zh).unwrap();
+    s.set_default_story_language(StoryLanguage::En).unwrap();
+    assert_eq!(s.get_settings(&*h.secrets).unwrap().story_language, StoryLanguage::Zh);
 }

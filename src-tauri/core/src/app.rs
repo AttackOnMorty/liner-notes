@@ -25,11 +25,15 @@ use crate::queue::{QueueError, QueueSource};
 use crate::secrets::SecretStore;
 use crate::store::{SettingsPatch, Store};
 use crate::tts::{estimate_duration_sec, synthesize_preview, Tts, VOICE_PREVIEW_NEEDS_KEY};
-use crate::types::{AppSettings, BroadcastNote, ChatMessage, RadioSnapshot, SpotifyTrack};
+use crate::types::{
+    AppSettings, BroadcastNote, ChatMessage, RadioSnapshot, SpotifyTrack, StoryLanguage,
+};
 
 /// The bundled demo story, relative to the resources folder.
 pub const DEMO_NOTE_FILE: &str = "demo/demo-note.json";
 pub const DEMO_AUDIO_FILE: &str = "demo/demo-note.mp3";
+pub const DEMO_NOTE_FILE_ZH: &str = "demo/demo-note-zh.json";
+pub const DEMO_AUDIO_FILE_ZH: &str = "demo/demo-note-zh.mp3";
 
 pub const NO_NOTE_SELECTED: &str = "No broadcast note selected";
 pub const NO_ACTIVE_NOTE: &str = "No active track note";
@@ -132,6 +136,7 @@ impl AppCore {
                 .ok_or_else(|| anyhow::anyhow!("HOME is not set"))?,
         };
         let store = Arc::new(Store::open(&data_dir)?);
+        store.set_default_story_language(system_story_language())?;
         let secrets: Arc<dyn SecretStore> = Arc::new(KeychainSecretStore::new());
 
         let tokens = Arc::new(AppTokenStore::new(store.clone(), secrets.clone()));
@@ -248,11 +253,18 @@ impl AppCore {
     }
 
     pub async fn update_settings(&self, patch: SettingsPatch) -> Result<AppSettings, String> {
+        let before = self.store.get_settings(&*self.secrets).map_err(friendly)?.story_language;
         let updated = self
             .store
             .update_settings(&patch, &*self.secrets)
             .map_err(friendly)?;
-        self.engine.emit();
+        if updated.story_language != before {
+            // The old-language story stops; the card switches without speaking.
+            self.engine.stop_broadcast().await;
+            self.engine.on_language_changed().map_err(friendly)?;
+        } else {
+            self.engine.emit();
+        }
         Ok(updated)
     }
 
@@ -363,16 +375,16 @@ impl AppCore {
         }
     }
 
-    /// Onboarding: the bundled demo story card.
+    /// Onboarding: the bundled demo story card, in the story language.
     pub async fn get_demo_note(&self) -> Result<BroadcastNote, String> {
-        let path = self.demo_file(DEMO_NOTE_FILE)?;
+        let path = self.demo_file(self.demo_files()?.0)?;
         let raw = std::fs::read(&path).map_err(|_| DEMO_MISSING.to_string())?;
         serde_json::from_slice(&raw).map_err(|_| DEMO_MISSING.to_string())
     }
 
     /// Onboarding: plays the bundled demo story (no accounts needed, no ducking).
     pub async fn play_demo(&self) -> Result<PlaybackStarted, String> {
-        let audio = self.demo_file(DEMO_AUDIO_FILE)?;
+        let audio = self.demo_file(self.demo_files()?.1)?;
         let size = std::fs::metadata(&audio)
             .ok()
             .filter(|m| m.is_file() && m.len() > 0)
@@ -389,6 +401,14 @@ impl AppCore {
     }
 
     // ---- helpers ---------------------------------------------------------
+
+    /// The demo story and its audio for the story language.
+    fn demo_files(&self) -> Result<(&'static str, &'static str), String> {
+        Ok(match self.settings()?.story_language {
+            StoryLanguage::En => (DEMO_NOTE_FILE, DEMO_AUDIO_FILE),
+            StoryLanguage::Zh => (DEMO_NOTE_FILE_ZH, DEMO_AUDIO_FILE_ZH),
+        })
+    }
 
     fn demo_file(&self, relative: &str) -> Result<PathBuf, String> {
         let path = self
@@ -449,3 +469,24 @@ impl AppCore {
 
 #[cfg(test)]
 mod tests;
+
+/// Chinese when the first of the Mac's preferred languages is Chinese, else English.
+fn system_story_language() -> StoryLanguage {
+    std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleLanguages"])
+        .output()
+        .ok()
+        .map(|out| story_language_for(&String::from_utf8_lossy(&out.stdout)))
+        .unwrap_or(StoryLanguage::En)
+}
+
+/// Reads `defaults read -g AppleLanguages` output, e.g. `("zh-Hans-CN", "en-AU")`.
+fn story_language_for(apple_languages: &str) -> StoryLanguage {
+    let first = apple_languages
+        .split(|c: char| c == '"' || c == ',' || c == '(' || c.is_whitespace())
+        .find(|s| !s.is_empty());
+    match first {
+        Some(tag) if tag.starts_with("zh") => StoryLanguage::Zh,
+        _ => StoryLanguage::En,
+    }
+}

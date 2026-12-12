@@ -223,15 +223,15 @@ fn computes_tiers_in_code() {
     let long_script = vec!["word"; 22].join(" ");
     let short_script = vec!["word"; 21].join(" ");
     assert_eq!(
-        live_tier(&[high.clone(), medium.clone()], &long_script),
+        live_tier(&[high.clone(), medium.clone()], &long_script, StoryLanguage::En),
         StoryTier::A
     );
     assert_eq!(
-        live_tier(std::slice::from_ref(&high), &short_script),
+        live_tier(std::slice::from_ref(&high), &short_script, StoryLanguage::En),
         StoryTier::B
     );
     assert_eq!(
-        live_tier(std::slice::from_ref(&medium), &long_script),
+        live_tier(std::slice::from_ref(&medium), &long_script, StoryLanguage::En),
         StoryTier::B
     );
     assert_eq!(cached_tier(std::slice::from_ref(&high)), StoryTier::A);
@@ -314,6 +314,7 @@ async fn leaves_scripts_within_the_ceiling_alone_without_calling_the_model() {
         &th_facts(),
         &both_valid(),
         &th_track(),
+        StoryLanguage::En,
         |_| {
             *calls.lock().unwrap() += 1;
             async { Ok("{}".to_string()) }
@@ -329,7 +330,7 @@ async fn leaves_scripts_within_the_ceiling_alone_without_calling_the_model() {
 #[tokio::test]
 async fn uses_a_shorter_grounded_rewrite_when_the_script_overshoots() {
     let prompts = Mutex::new(Vec::new());
-    let res = cap_script_length(&long_script(), None, &th_facts(), &both_valid(), &th_track(), |p| {
+    let res = cap_script_length(&long_script(), None, &th_facts(), &both_valid(), &th_track(), StoryLanguage::En, |p| {
         prompts.lock().unwrap().push(p);
         async {
             Ok(json!({
@@ -367,6 +368,7 @@ async fn keeps_the_original_when_the_rewrite_cites_no_verified_fact_or_fails() {
         &th_facts(),
         &both_valid(),
         &th_track(),
+        StoryLanguage::En,
         |_| async {
             Ok(
                 json!({ "lines": [{ "text": "An invented detail.", "factRefs": [7] }] })
@@ -384,6 +386,7 @@ async fn keeps_the_original_when_the_rewrite_cites_no_verified_fact_or_fails() {
         &th_facts(),
         &both_valid(),
         &th_track(),
+        StoryLanguage::En,
         |_| async { Err(anyhow::anyhow!("network down")) },
     )
     .await
@@ -396,6 +399,7 @@ async fn keeps_the_original_when_the_rewrite_cites_no_verified_fact_or_fails() {
         &th_facts(),
         &both_valid(),
         &th_track(),
+        StoryLanguage::En,
         |_| async { Err(Aborted.into()) },
     )
     .await;
@@ -479,6 +483,7 @@ impl ResearchStore for MemStore {
     fn get_latest_broadcast_for_track(
         &self,
         track_key: &str,
+        voice: VoiceId,
     ) -> anyhow::Result<Option<BroadcastNote>> {
         Ok(self
             .broadcasts
@@ -486,7 +491,7 @@ impl ResearchStore for MemStore {
             .unwrap()
             .iter()
             .rev()
-            .find(|n| n.track_key == track_key)
+            .find(|n| n.track_key == track_key && n.voice_id == voice)
             .cloned())
     }
     fn save_broadcast(&self, note: &BroadcastNote) -> anyhow::Result<()> {
@@ -636,7 +641,7 @@ async fn live_path_keeps_only_facts_whose_url_web_search_returned() {
     assert_eq!(sheet.facts, note.verified_facts);
     assert_eq!(
         store
-            .get_latest_broadcast_for_track(&note.track_key)
+            .get_latest_broadcast_for_track(&note.track_key, note.voice_id)
             .unwrap(),
         Some(note)
     );
@@ -943,4 +948,99 @@ async fn accepts_a_model_year_only_when_spotify_has_none() {
     assert!(llm.requests()[0]
         .input
         .contains("Spotify year: Unknown (may be"));
+}
+
+// --- Chinese ---
+
+#[test]
+fn chinese_length_counts_characters_and_latin_words() {
+    assert_eq!(
+        spoken_length("Mazzy Star 的《Look On Down》响起。", StoryLanguage::Zh),
+        2 + 1 + 3 + 2
+    );
+    assert_eq!(spoken_length("Two words", StoryLanguage::En), 2);
+}
+
+#[test]
+fn each_voice_reads_only_its_own_script() {
+    assert!(is_readable("王菲在 1994 年录下这首歌。", StoryLanguage::Zh));
+    assert!(!is_readable("Only English here.", StoryLanguage::Zh));
+    assert!(!is_readable("ヨルシカの歌。", StoryLanguage::Zh));
+    assert!(is_readable("Only English here.", StoryLanguage::En));
+    assert!(!is_readable("王菲在 1994 年录下这首歌。", StoryLanguage::En));
+}
+
+#[test]
+fn the_chinese_tier_c_line_names_what_the_chinese_voice_can_read() {
+    let id = |name: &str, artist: &str, year| {
+        build_minimal_id_note(
+            &track("z", name, artist, "", year),
+            VoiceId::FishYuwei,
+            SourceMode::MinimalId,
+        )
+        .script
+    };
+    assert_eq!(id("晴天 - 2003 Remaster", "周杰伦", Some(2003)), "正在播放一首 2003 年的歌：周杰伦 的《晴天》。");
+    assert_eq!(id("Lamp", "Haruka Nakamura", None), "正在播放：Haruka Nakamura 的《Lamp》。");
+    assert_eq!(id("夜に駆ける", "YOASOBI", None), "正在播放：YOASOBI 的作品。");
+    assert_eq!(id("밤편지", "아이유", Some(2017)), "正在播放一首 2017 年的歌。");
+}
+
+#[test]
+fn chinese_lines_join_without_spaces() {
+    assert_eq!(join_lines(&["第一句。", "第二句。"]), "第一句。第二句。");
+    assert_eq!(join_lines(&["One.", "Two."]), "One. Two.");
+}
+
+// LANG-03, LANG-04: a Chinese story is written offline from the saved fact sheet,
+// in Chinese, keeping the year an earlier English story found.
+#[tokio::test]
+async fn a_chinese_story_reuses_the_fact_sheet_and_the_english_storys_year() {
+    let store = Arc::new(MemStore::default());
+    let key = make_track_key("Airplay", "Should We Ever Part");
+    store
+        .save_fact_sheet(&FactSheetRecord {
+            track_key: key.clone(),
+            artist: "Airplay".into(),
+            title: "Should We Ever Part".into(),
+            album: "Airplay".into(),
+            facts: vec![fact(
+                "Airplay began as a studio project.",
+                Confidence::High,
+                "https://a.example/1",
+            )],
+            summary_context: None,
+            updated_at: "2026-12-01T00:00:00.000Z".into(),
+        })
+        .unwrap();
+    let mut live = airplay();
+    live.year = None;
+    let mut english = crate::test_support::note_for(&live, "en", StoryTier::A, "2026-12-01T00:00:00.000Z");
+    english.track.year = Some(1980);
+    store.save_broadcast(&english).unwrap();
+    let llm = FakeLlm::with(vec![(
+        json!({
+            "highlightPhrase": "录音室项目",
+            "lines": [
+                { "text": "Airplay 一开始只是一个录音室项目。", "factRefs": [0] },
+                { "text": "这首是《Should We Ever Part》。", "factRefs": [] }
+            ]
+        }),
+        vec![],
+    )]);
+    let pipeline = ResearchPipeline::new(store, Arc::new(FakeCreds(true)), llm.clone());
+    let mut opts = options(live);
+    opts.voice_id = VoiceId::FishYuwei;
+
+    let note = pipeline.prepare_broadcast_for_track(opts).await.unwrap();
+
+    let reqs = llm.requests();
+    assert_eq!(reqs.len(), 1);
+    assert!(!reqs[0].enable_web_search);
+    assert_eq!(reqs[0].instructions, STYLE_CONTRACT_ZH);
+    assert!(reqs[0].input.contains("Spotify year 1980"));
+    assert!(reqs[0].input.contains(LINES_IN_CHINESE));
+    assert_eq!(note.script, "Airplay 一开始只是一个录音室项目。这首是《Should We Ever Part》。");
+    assert_eq!(note.voice_id, VoiceId::FishYuwei);
+    assert_eq!(note.track.year, Some(1980));
 }

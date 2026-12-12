@@ -4,7 +4,7 @@
 
 use crate::secrets::{OAuthProvider, SecretStore};
 use crate::types::{
-    AppSettings, BroadcastNote, ChatMessage, ChatSource, SpotifyTrack,
+    AppSettings, BroadcastNote, ChatMessage, ChatSource, SpotifyTrack, StoryLanguage,
     VerifiedFact, VoiceId,
 };
 use anyhow::{Context, Result};
@@ -31,7 +31,7 @@ pub const CHAT_HISTORY_LIMIT: usize = 30;
 /// range for the music level while speaking and Fish Audio's prosody speed range.
 pub const DUCKING_RATIO_RANGE: (f64, f64) = (0.2, 1.0);
 
-const DEFAULT_VOICE_ID: VoiceId = VoiceId::FishAdrian;
+const DEFAULT_STORY_LANGUAGE: StoryLanguage = StoryLanguage::En;
 const DEFAULT_DUCKING_ENABLED: bool = true;
 const DEFAULT_AUTO_SPEAK: bool = true;
 const DEFAULT_DUCKING_RATIO: f64 = 0.65;
@@ -111,7 +111,7 @@ pub struct FactSheetRecord {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
-    pub voice_id: Option<VoiceId>,
+    pub story_language: Option<StoryLanguage>,
     pub auto_speak: Option<bool>,
     pub ducking_enabled: Option<bool>,
     pub ducking_ratio: Option<f64>,
@@ -232,10 +232,11 @@ impl Store {
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_default();
 
-        // A stored voice that no longer exists falls back to the default voice.
-        let stored_voice = parsed
-            .get("voiceId")
-            .and_then(|v| serde_json::from_value::<VoiceId>(v.clone()).ok());
+        // A stored language that no longer exists falls back to the default.
+        let story_language = parsed
+            .get("storyLanguage")
+            .and_then(|v| serde_json::from_value::<StoryLanguage>(v.clone()).ok())
+            .unwrap_or(DEFAULT_STORY_LANGUAGE);
         let ms = |key: &str, default: u64| {
             parsed
                 .get(key)
@@ -258,7 +259,8 @@ impl Store {
         };
 
         Ok(AppSettings {
-            voice_id: stored_voice.unwrap_or(DEFAULT_VOICE_ID),
+            voice_id: story_language.voice(),
+            story_language,
             auto_speak: parsed
                 .get("autoSpeak")
                 .and_then(|v| v.as_bool())
@@ -305,7 +307,7 @@ impl Store {
             }
         }
         let persistable = serde_json::json!({
-            "voiceId": patch.voice_id.unwrap_or(current.voice_id),
+            "storyLanguage": patch.story_language.unwrap_or(current.story_language),
             "autoSpeak": patch.auto_speak.unwrap_or(current.auto_speak),
             "duckingEnabled": patch.ducking_enabled.unwrap_or(current.ducking_enabled),
             "duckingRatio": clamp_ducking_ratio(patch.ducking_ratio.unwrap_or(current.ducking_ratio)),
@@ -399,11 +401,30 @@ impl Store {
         Ok(())
     }
 
-    pub fn get_latest_broadcast_for_track(&self, track_key: &str) -> Result<Option<BroadcastNote>> {
+    /// The newest story for this song in this voice, so in its language.
+    pub fn get_latest_broadcast_for_track(
+        &self,
+        track_key: &str,
+        voice: VoiceId,
+    ) -> Result<Option<BroadcastNote>> {
         self.query_broadcast(
-            &format!("SELECT {BROADCAST_COLUMNS} FROM broadcasts WHERE track_key = ? ORDER BY created_at DESC LIMIT 1"),
-            [track_key],
+            &format!("SELECT {BROADCAST_COLUMNS} FROM broadcasts WHERE track_key = ? AND voice_id = ? ORDER BY created_at DESC LIMIT 1"),
+            [track_key, voice.as_str()],
         )
+    }
+
+    /// Writes the story language once, on first launch, if none is saved yet.
+    pub fn set_default_story_language(&self, language: StoryLanguage) -> Result<()> {
+        let raw = self.get_setting(APP_SETTINGS_KEY)?;
+        let mut parsed: serde_json::Map<String, serde_json::Value> = raw
+            .as_deref()
+            .and_then(|r| serde_json::from_str(r).ok())
+            .unwrap_or_default();
+        if parsed.contains_key("storyLanguage") {
+            return Ok(());
+        }
+        parsed.insert("storyLanguage".into(), serde_json::to_value(language)?);
+        self.set_setting(APP_SETTINGS_KEY, &serde_json::Value::Object(parsed).to_string())
     }
 
     pub fn get_latest_broadcast(&self) -> Result<Option<BroadcastNote>> {
@@ -899,7 +920,7 @@ mod tests {
 
         assert_eq!(db.get_latest_broadcast().unwrap().unwrap().id, "note-new");
         assert_eq!(
-            db.get_latest_broadcast_for_track(&older.track_key)
+            db.get_latest_broadcast_for_track(&older.track_key, VoiceId::FishAdrian)
                 .unwrap()
                 .unwrap()
                 .id,

@@ -637,9 +637,34 @@ impl RadioEngine {
             return Ok(());
         };
         let key = make_track_key(&live.artist, &live.name);
-        let existing = self.store.get_latest_broadcast_for_track(&key)?;
+        let voice = self.settings()?.voice_id;
+        let existing = self.store.get_latest_broadcast_for_track(&key, voice)?;
         if existing.is_none_or(|n| n.source_mode == SourceMode::MinimalId) {
             self.spawn_live_change(&mut st, live, true, None)?;
+        }
+        Ok(())
+    }
+
+    /// The story language changed (LANG-03): the card shows the live song's story in
+    /// the new language, written from its saved facts when there is none yet. A
+    /// language change never reads aloud: the story is written mid-song.
+    pub fn on_language_changed(self: &Arc<Self>) -> anyhow::Result<()> {
+        let voice = self.settings()?.voice_id;
+        let mut st = self.lock();
+        let Some(live) = st.spotify.track.clone() else {
+            self.emit_locked(&st);
+            return Ok(());
+        };
+        let key = make_track_key(&live.artist, &live.name);
+        match self.store.get_latest_broadcast_for_track(&key, voice)? {
+            Some(note) => {
+                st.next_job(LivePhase::Viewing, true);
+                st.current_note = Some(note);
+                st.research_progress = None;
+                st.last_error = None;
+                self.emit_locked(&st);
+            }
+            None => self.spawn_live_change(&mut st, live, false, None)?,
         }
         Ok(())
     }
@@ -870,7 +895,7 @@ impl RadioEngine {
         if !settings.auto_speak {
             return Ok(());
         }
-        let Some(next_note) = self.store.get_latest_broadcast_for_track(&up_next_key)? else {
+        let Some(next_note) = self.store.get_latest_broadcast_for_track(&up_next_key, settings.voice_id)? else {
             return Ok(());
         };
         // Only an audio file is needed here, not one in the current voice (open question 17).
@@ -919,7 +944,9 @@ impl RadioEngine {
         let in_flight = if force_upgrade {
             None
         } else {
-            st.in_flight_prepares.get(&track_key).cloned()
+            st.in_flight_prepares
+                .get(&prepare_key(&track_key, settings.voice_id))
+                .cloned()
         };
         let change = LiveChange {
             seq,
@@ -997,7 +1024,7 @@ impl RadioEngine {
             }
         }
 
-        let cached = self.store.get_latest_broadcast_for_track(key)?;
+        let cached = self.store.get_latest_broadcast_for_track(key, settings.voice_id)?;
         let auth = has_auth(settings);
         let is_temporary = cached
             .as_ref()
@@ -1240,7 +1267,7 @@ impl RadioEngine {
             let cached = if force_refresh {
                 None
             } else {
-                self.store.get_latest_broadcast_for_track(&key)?
+                self.store.get_latest_broadcast_for_track(&key, voice_id)?
             };
             let upgrade_minimal = auth
                 && cached
@@ -1264,7 +1291,8 @@ impl RadioEngine {
                 cancel.clone(),
             );
             let shared = job.boxed().shared();
-            st.in_flight_prepares.insert(key.clone(), shared.clone());
+            st.in_flight_prepares
+                .insert(prepare_key(&key, voice_id), shared.clone());
             tokio::spawn(shared.clone());
             shared
         };
@@ -1291,7 +1319,7 @@ impl RadioEngine {
             }
         }
         // Removed by key, whoever registered it last (as v19).
-        st.in_flight_prepares.remove(&key);
+        st.in_flight_prepares.remove(&prepare_key(&key, voice_id));
         if st.seq_ok(expected_seq) {
             st.research_progress = None;
             self.emit_locked(&st);
@@ -1572,7 +1600,7 @@ impl RadioEngine {
             };
 
             let key = make_track_key(&next_track.artist, &next_track.name);
-            let existing = self.store.get_latest_broadcast_for_track(&key)?;
+            let existing = self.store.get_latest_broadcast_for_track(&key, settings.voice_id)?;
             let needs_upgrade = has_auth(&settings)
                 && existing
                     .as_ref()
@@ -1599,7 +1627,10 @@ impl RadioEngine {
                 }
                 return Ok(());
             }
-            if st.in_flight_prepares.contains_key(&key) {
+            if st
+                .in_flight_prepares
+                .contains_key(&prepare_key(&key, settings.voice_id))
+            {
                 if !same(&st, UpNextStatus::Preloading) {
                     self.set_up_next(
                         &mut st,
@@ -1633,7 +1664,8 @@ impl RadioEngine {
                 .run_lookahead(usable, opts, settings.clone())
                 .boxed()
                 .shared();
-            st.in_flight_prepares.insert(key.clone(), job.clone());
+            st.in_flight_prepares
+                .insert(prepare_key(&key, settings.voice_id), job.clone());
             tokio::spawn(job.clone());
             (next_track, key, job)
         };
@@ -1664,7 +1696,8 @@ impl RadioEngine {
         if let Err(err) = &result {
             log_error("lookahead", err);
         }
-        st.in_flight_prepares.remove(&key);
+        st.in_flight_prepares
+            .remove(&prepare_key(&key, settings.voice_id));
         Ok(())
     }
 
@@ -1706,6 +1739,12 @@ impl RadioEngine {
     }
 }
 
+/// In-flight prepares are per song and voice: a story in one language never
+/// stands in for the other.
+fn prepare_key(track_key: &str, voice: VoiceId) -> String {
+    format!("{track_key}#{}", voice.as_str())
+}
+
 fn placeholder_snapshot() -> RadioSnapshot {
     RadioSnapshot {
         spotify: SpotifyState::default(),
@@ -1720,6 +1759,7 @@ fn placeholder_snapshot() -> RadioSnapshot {
         },
         settings: AppSettings {
             voice_id: VoiceId::FishAdrian,
+            story_language: crate::types::StoryLanguage::En,
             auto_speak: true,
             ducking_enabled: true,
             ducking_ratio: 0.65,

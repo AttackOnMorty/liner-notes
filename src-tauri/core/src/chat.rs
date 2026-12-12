@@ -5,15 +5,23 @@ use std::sync::Arc;
 
 use crate::llm::{LlmClient, LlmRequest, OpenAiCredentials};
 use crate::store::Store;
-use crate::types::{BroadcastNote, ChatMessage, ChatRole, ChatSource};
+use crate::types::{BroadcastNote, ChatMessage, ChatRole, ChatSource, StoryLanguage};
 
 pub const CHAT_SYSTEM_PROMPT: &str = "You are the host of Liner Notes, a calm, knowledgeable independent music radio host chatting quietly with a listener.
 - Answer only what the listener asked, and stop once it is answered: at most 5 sentences, fewer when that is enough.
 - Don't repeat what the story on the card already says; the listener has just read or heard it.
 - Use the Fact Sheet only where it bears on the question; use live web search for the rest.
 - Grounded, warm, and dry—never peppy, zero exclamation marks.
-- Never invent studio credits, sample origins, or quotes. If something isn't verified, say so plainly.
-- Answer in English by default (or match the listener's language if they write in Chinese, while keeping the same calm radio tone).";
+- Never invent studio credits, sample origins, or quotes. If something isn't verified, say so plainly.";
+
+/// The system prompt's last line, in the story's language.
+pub fn chat_instructions(language: StoryLanguage) -> String {
+    let answer_in = match language {
+        StoryLanguage::En => "- Answer in English by default (or match the listener's language if they write in another one, while keeping the same calm radio tone).",
+        StoryLanguage::Zh => "- Answer in Simplified Chinese by default (or match the listener's language if they write in another one, while keeping the same calm radio tone). Keep song, album and artist names as they are; put Chinese titles in 《》.",
+    };
+    format!("{CHAT_SYSTEM_PROMPT}\n{answer_in}")
+}
 
 /// The reply to a question asked while signed out of ChatGPT.
 pub const SIGNED_OUT_REPLY: &str = "Sign in with ChatGPT in Settings to ask about this song.";
@@ -107,7 +115,7 @@ impl ChatService {
             .llm
             .respond(LlmRequest {
                 bearer_token: token,
-                instructions: CHAT_SYSTEM_PROMPT.to_string(),
+                instructions: chat_instructions(note.voice_id.language()),
                 input: prompt,
                 enable_web_search: true,
                 model: None,

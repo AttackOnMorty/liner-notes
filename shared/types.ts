@@ -1,5 +1,6 @@
 export type StoryTier = "A" | "B" | "C" | "D";
-export type VoiceId = "fish_adrian";
+export type VoiceId = "fish_adrian" | "fish_yuwei";
+export type StoryLanguage = "en" | "zh";
 
 export interface SpotifyTrack {
   id: string;
@@ -64,7 +65,10 @@ export interface ChatMessage {
 }
 
 export interface AppSettings {
+  /** Always the story language's voice. */
   voiceId: VoiceId;
+  /** The language stories are written, read and discussed in. */
+  storyLanguage: StoryLanguage;
   /** Read a story aloud on its own at the start of a song; off, stories only go on the card. */
   autoSpeak: boolean;
   duckingEnabled: boolean;

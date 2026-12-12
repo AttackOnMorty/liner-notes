@@ -107,11 +107,19 @@ interface SentenceSlice {
 }
 
 const ABBREV_END_RE = /\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Vol|No|ft|feat|vs)\.$/i;
+const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+
+/** Roughly how long `text` takes to say, in Latin characters: a Chinese character takes about as long as 3.5. */
+function spokenWeight(text: string): number {
+  const trimmed = text.trim();
+  const cjk = trimmed.match(CJK_RE)?.length ?? 0;
+  return trimmed.length + cjk * 2.5;
+}
 
 function splitScriptIntoSentences(script: string): SentenceSlice[] {
   const slices: SentenceSlice[] = [];
   let start = 0;
-  const re = /[.!?]["”’)\]]*(?=\s+|$)|\n+/g;
+  const re = /[.!?]["”’)\]]*(?=\s+|$)|[。！？]["”’」』）)\]]*|\n+/g;
   let match: RegExpExecArray | null;
 
   while ((match = re.exec(script)) !== null) {
@@ -142,12 +150,11 @@ interface TimedClauseSlice extends SentenceSlice {
 }
 
 function splitSentenceIntoClauses(sentence: SentenceSlice): SentenceSlice[] {
-  const trimmed = sentence.text.trim();
   // Keep short/medium sentences intact as one smooth beat
-  if (trimmed.length < 52) return [sentence];
+  if (spokenWeight(sentence.text) < 52) return [sentence];
 
   const breaks: number[] = [];
-  const clauseRe = /(?:,\s+|;\s+|:\s+|\s+—\s+|—\s*|\s+–\s+)/g;
+  const clauseRe = /(?:,\s+|;\s+|:\s+|\s+—\s+|—+\s*|\s+–\s+|[，；：])/g;
   let m: RegExpExecArray | null;
   while ((m = clauseRe.exec(sentence.text)) !== null) {
     breaks.push(m.index + m[0].length);
@@ -157,8 +164,8 @@ function splitSentenceIntoClauses(sentence: SentenceSlice): SentenceSlice[] {
   const pieces: SentenceSlice[] = [];
   let cursor = 0;
   for (const brk of breaks) {
-    const leftLen = sentence.text.slice(cursor, brk).trim().length;
-    const rightLen = sentence.text.slice(brk).trim().length;
+    const leftLen = spokenWeight(sentence.text.slice(cursor, brk));
+    const rightLen = spokenWeight(sentence.text.slice(brk));
     // Only split when both halves carry a real semantic phrase (~18+ chars)
     if (leftLen >= 18 && rightLen >= 18) {
       pieces.push({
@@ -191,7 +198,7 @@ function buildTimedClauseSlices(
   if (exactTimings && exactTimings.length === sentences.length) {
     sentenceWindows = exactTimings;
   } else {
-    const weights = sentences.map((s) => Math.max(8, s.text.trim().length));
+    const weights = sentences.map((s) => Math.max(8, spokenWeight(s.text)));
     const totalWeight = weights.reduce((a, b) => a + b, 0);
     const estTotal =
       totalDurationSec && totalDurationSec > 0.5
@@ -216,7 +223,7 @@ function buildTimedClauseSlices(
       out.push({ ...sent, startSec: win.startSec, endSec: win.endSec });
       return;
     }
-    const cWeights = clauses.map((c) => Math.max(8, c.text.trim().length));
+    const cWeights = clauses.map((c) => Math.max(8, spokenWeight(c.text)));
     const cTotal = cWeights.reduce((a, b) => a + b, 0);
     const sentDur = Math.max(0.2, win.endSec - win.startSec);
     let cCursor = win.startSec;

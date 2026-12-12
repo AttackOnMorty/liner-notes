@@ -135,6 +135,20 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
 - **SPK-13** (new, 2026-12-12) Setting `autoSpeak` (default on). Off: neither automatic trigger speaks (SPK-02), the music is never pre-ducked for the next song, and a track change hands back any duck instead of keeping it (TRK-22). The story still goes on the card; Hear (SPK-09) still reads it.
   Test: `core/src/engine/tests.rs::with_auto_speak_off_stories_only_go_on_the_card_until_hear_is_pressed`
 
+## 3a. Story language (LANG)
+
+Added 2026-12-12. The UI text stays English.
+
+- **LANG-01** Setting `storyLanguage` (`en` | `zh`). Saved once at launch, only when none is saved yet: `zh` when the first of the Mac's preferred languages (`defaults read -g AppleLanguages`) starts with `zh`, else `en`.
+  Test: `core/src/app/tests.rs::the_first_preferred_mac_language_picks_the_default`; `core/src/app/tests.rs::the_default_language_is_only_written_once`
+- **LANG-02** The language picks the voice (`en` → `fish_adrian`, `zh` → `fish_yuwei`); `voiceId` is not a setting of its own. Stories are saved per voice: the card, the cache and in-flight work look up a song's story in the current voice only.
+- **LANG-03** Changing the language stops any story being read. If the live song has a story in the new language it goes on the card; otherwise one is made like a track change that doesn't speak (Scene B), from the saved fact sheet when there is one (no new web search). Nothing is read aloud.
+  Test: `core/src/app/tests.rs::switching_language_shows_the_story_in_that_language_without_reading_it`
+- **LANG-04** Chinese stories: the scriptwriter gets the Chinese style contract and is told to write the lines in Simplified Chinese (fact claims stay English). Length counts each Chinese character and each Latin word as one: cap 85, Tier A needs 30, a story 11. A Chinese script must contain Chinese and no kana or hangul. The Tier C line is Chinese too.
+  Test: `core/src/research/tests.rs::chinese_length_counts_characters_and_latin_words`; `core/src/research/tests.rs::each_voice_reads_only_its_own_script`; `core/src/research/tests.rs::the_chinese_tier_c_line_names_what_the_chinese_voice_can_read`
+- **LANG-05** Speech for the Chinese voice keeps Chinese text (the English voice drops non-Latin scripts, TTS normalisation). Voice preview, chat answers and the onboarding demo follow the language.
+  Test: `core/src/tts.rs::normalizes_display_text_for_speech`; `core/src/tts.rs::preview_uses_the_sample_line`; `core/src/chat/tests.rs::a_chinese_story_is_discussed_in_chinese`; `core/src/app/tests.rs::the_shipped_demo_story_loads_and_plays`
+
 ## 4. Ducking & volume (DUCK)
 
 - **DUCK-01** Ducked volume = `max(15, min(orig, round(orig × duckingRatio)))`; floor 15 (`SB:829-832`, `SB:694-697`).
@@ -382,13 +396,13 @@ Every rule ends with a `Test:` line for the Rust port to fill in. Where a vitest
   Test: `core/src/store.rs::store_chat_returns_latest_n_in_ascending_order` (ported from vitest T:237)
 - **STO-13** Settings keys: `app_settings` (JSON), `spotify_client_id`, `fish_api_key`, `chatgpt_dynamic_client_id`, `chatgpt_ext_agent_host_id` (`DB:285-305`, `DB:310`, `DB:341-351`, `CA:51-54`, `CA:70-71`, `CA:122`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens`; `core/src/glue.rs::token_store_keeps_secrets_in_the_secret_store_and_ids_in_settings`
-- **STO-14** Defaults: `voiceId "fish_adrian"`, `autoSpeak true` (added 2026-12-12), `duckingEnabled true`, `duckingRatio 0.65`, `duckDownMs 600`, `duckUpMs 800` (`DB:37-49`).
+- **STO-14** Defaults: `storyLanguage "en"` (so `voiceId "fish_adrian"`; LANG-01 sets it at first launch), `autoSpeak true` (added 2026-12-12), `duckingEnabled true`, `duckingRatio 0.65`, `duckDownMs 600`, `duckUpMs 800` (`DB:37-49`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens` (ported from vitest T:47)
-- **STO-15** Read settings: stored `voiceId` not in presets → default voice (`DB:322-334`). A stored `voiceSpeed` from v19 is ignored.
+- **STO-15** Read settings: `voiceId` comes from `storyLanguage` (LANG-02); a stored `voiceId` and a stored `voiceSpeed` from v19 are ignored.
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens` (ported from vitest T:62-68)
 - **STO-16** Derived settings: `hasFishApiKey`, `chatGptSignedIn` (row exists), `chatGptEmail`, `spotifyQueueConnected` (Spotify row exists), `spotifyClientId = token.clientId || setting spotify_client_id` (`DB:314-342`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens` (ported from vitest T:77-87)
-- **STO-17** Update settings persists exactly `voiceId, autoSpeak, duckingEnabled, duckingRatio, duckDownMs, duckUpMs` (patch value ?? current) into `app_settings`; other fields ignored; **no range validation or clamping** (UI slider limits ratio to 0.2–1.0 step 0.05, `web/src/components/SettingsModal.tsx:186-195`) (`DB:345-364`).
+- **STO-17** Update settings persists exactly `storyLanguage, autoSpeak, duckingEnabled, duckingRatio, duckDownMs, duckUpMs` (patch value ?? current) into `app_settings`; other fields ignored; **no range validation or clamping** (UI slider limits ratio to 0.2–1.0 step 0.05, `web/src/components/SettingsModal.tsx:186-195`) (`DB:345-364`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens`; `core/src/store.rs::store_settings_are_clamped`. Differs from v19: the Rust store clamps to the UI ranges (store port decision)
 - **STO-18** `spotifyClientId` in a patch: non-empty → store trimmed; empty/null → delete (`DB:347-353`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens`

@@ -11,23 +11,55 @@ pub enum StoryTier {
     D,
 }
 
+/// The language stories and chat answers are written in. Each has one voice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StoryLanguage {
+    #[serde(rename = "en")]
+    En,
+    #[serde(rename = "zh")]
+    Zh,
+}
+
+impl StoryLanguage {
+    pub fn voice(self) -> VoiceId {
+        match self {
+            StoryLanguage::En => VoiceId::FishAdrian,
+            StoryLanguage::Zh => VoiceId::FishYuwei,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum VoiceId {
     #[serde(rename = "fish_adrian")]
     FishAdrian,
+    #[serde(rename = "fish_yuwei")]
+    FishYuwei,
 }
 
 impl VoiceId {
+    pub const ALL: [VoiceId; 2] = [VoiceId::FishAdrian, VoiceId::FishYuwei];
+
     pub fn as_str(self) -> &'static str {
         match self {
             VoiceId::FishAdrian => "fish_adrian",
+            VoiceId::FishYuwei => "fish_yuwei",
         }
     }
 
-    /// Fish Audio voice model used for synthesis.
+    /// Fish Audio voice model used for synthesis (both are Fish Official voices).
     pub fn fish_reference_id(self) -> &'static str {
         match self {
             VoiceId::FishAdrian => "bf322df2096a46f18c579d0baa36f41d",
+            VoiceId::FishYuwei => "ebfc2bf5a84747bab0bfcba1a6c63f79",
+        }
+    }
+
+    /// The language this voice reads; a story is cached per voice, so per language.
+    pub fn language(self) -> StoryLanguage {
+        match self {
+            VoiceId::FishAdrian => StoryLanguage::En,
+            VoiceId::FishYuwei => StoryLanguage::Zh,
         }
     }
 }
@@ -171,7 +203,9 @@ pub struct ChatMessage {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
+    /// Always `story_language.voice()`.
     pub voice_id: VoiceId,
+    pub story_language: StoryLanguage,
     /// Read a story aloud on its own at the start of a song; off, stories only go on the card.
     pub auto_speak: bool,
     pub ducking_enabled: bool,
@@ -306,6 +340,7 @@ mod tests {
     fn serializes_with_the_ui_field_names() {
         let settings = AppSettings {
             voice_id: VoiceId::FishAdrian,
+            story_language: StoryLanguage::En,
             auto_speak: true,
             ducking_enabled: true,
             ducking_ratio: 0.6,

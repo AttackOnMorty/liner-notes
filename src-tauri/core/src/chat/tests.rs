@@ -127,7 +127,8 @@ async fn online_the_request_matches_v19() {
     let n = note(StoryTier::A);
     s.chat.ask_about_track(&n, "Who produced it?").await.unwrap();
     let req = s.llm.requests.lock().unwrap()[0].clone();
-    assert_eq!(req.instructions, CHAT_SYSTEM_PROMPT);
+    assert_eq!(req.instructions, chat_instructions(StoryLanguage::En));
+    assert!(req.instructions.starts_with(CHAT_SYSTEM_PROMPT));
     assert!(req.enable_web_search);
     assert!(req.cancel.is_none(), "chat is never aborted");
     assert_eq!(req.model, None);
@@ -192,4 +193,16 @@ async fn chat_is_keyed_by_song_so_a_new_story_keeps_the_history() {
     let all = s.store.get_chat_messages(&first.track_key, 30).unwrap();
     assert_eq!(all.len(), 4);
     assert_eq!(all[0].content, "One");
+}
+
+#[tokio::test]
+async fn a_chinese_story_is_discussed_in_chinese() {
+    let s = setup(true);
+    *s.llm.text.lock().unwrap() = "回答。".into();
+    let mut n = note(StoryTier::A);
+    n.voice_id = crate::types::VoiceId::FishYuwei;
+    s.chat.ask_about_track(&n, "谁制作的？").await.unwrap();
+    let req = s.llm.requests.lock().unwrap()[0].clone();
+    assert_eq!(req.instructions, chat_instructions(StoryLanguage::Zh));
+    assert!(req.instructions.contains("Answer in Simplified Chinese by default"));
 }

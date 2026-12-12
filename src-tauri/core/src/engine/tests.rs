@@ -1307,7 +1307,7 @@ async fn a_skip_never_aborts_lookahead() {
     poll(&h, &e, playing(&track("o", "Other", "Song"), 1.0)).await;
     poll(&h, &e, playing(&track("p", "Another", "Song"), 1.0)).await;
     advance(3_000).await;
-    assert!(h.store.get_latest_broadcast_for_track(&key_of(&t2)).unwrap().is_some());
+    assert!(h.store.get_latest_broadcast_for_track(&key_of(&t2), VoiceId::FishAdrian).unwrap().is_some());
     assert_eq!(snap(&e).up_next.unwrap().status, UpNextStatus::Ready);
 }
 

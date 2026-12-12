@@ -18,7 +18,7 @@ use crate::research::{FactSheetRecord, ResearchStore};
 use crate::secrets::SecretStore;
 use crate::store::Store;
 use crate::tts::ApiKeyProvider;
-use crate::types::BroadcastNote;
+use crate::types::{BroadcastNote, VoiceId};
 
 impl ResearchStore for Store {
     fn get_fact_sheet(&self, track_key: &str) -> anyhow::Result<Option<FactSheetRecord>> {
@@ -32,8 +32,9 @@ impl ResearchStore for Store {
     fn get_latest_broadcast_for_track(
         &self,
         track_key: &str,
+        voice: VoiceId,
     ) -> anyhow::Result<Option<BroadcastNote>> {
-        Store::get_latest_broadcast_for_track(self, track_key)
+        Store::get_latest_broadcast_for_track(self, track_key, voice)
     }
 
     fn save_broadcast(&self, note: &BroadcastNote) -> anyhow::Result<()> {

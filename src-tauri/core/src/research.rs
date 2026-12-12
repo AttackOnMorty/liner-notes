@@ -25,17 +25,65 @@ use url::Url;
 use crate::keys::{make_track_key, normalize_track_title};
 use crate::llm::{is_aborted, LlmClient, LlmRequest, OpenAiCredentials, UrlCitation};
 use crate::types::{
-    BroadcastNote, Confidence, FactCategory, SourceMode, SpotifyTrack, StoryTier, VerifiedFact,
-    VoiceId,
+    BroadcastNote, Confidence, FactCategory, SourceMode, SpotifyTrack, StoryLanguage, StoryTier,
+    VerifiedFact, VoiceId,
 };
 use jstext::{is_http_url, is_js_space, js_trim, non_empty_str, str_field, utf16_len, WS};
 use prompts::{
-    fill, CAP_REWRITE_PROMPT_TEMPLATE, CATEGORY_GUIDANCE_TEMPLATE, LIVE_PROMPT_TEMPLATE,
-    OFFLINE_PROMPT_TEMPLATE, STYLE_CONTRACT,
+    fill, CAP_REWRITE_PROMPT_TEMPLATE, CAP_REWRITE_PROMPT_TEMPLATE_ZH, CATEGORY_GUIDANCE_TEMPLATE,
+    LINES_IN_CHINESE, LIVE_PROMPT_TEMPLATE, OFFLINE_PROMPT_TEMPLATE, STYLE_CONTRACT,
+    STYLE_CONTRACT_ZH,
 };
 
 /// Hard ceiling for a spoken script (~25s of speech).
 pub const MAX_SCRIPT_WORDS: usize = 65;
+/// The same ceiling for a Chinese script, in [`spoken_length`] units: 76 units
+/// (a Chinese character or a Latin word each) read in about 20s.
+pub const MAX_SCRIPT_UNITS_ZH: usize = 85;
+
+/// Per-language length rules for a spoken script, in [`spoken_length`] units.
+struct SpokenRules {
+    /// Hard ceiling; longer scripts get one rewrite.
+    max: usize,
+    /// Tier A needs at least this much story.
+    min_tier_a: usize,
+    /// Shorter than this is not a story: a track ID plays instead.
+    min_story: usize,
+    instructions: &'static str,
+    cap_template: &'static str,
+    lines_language: &'static str,
+    highlight_length: &'static str,
+}
+
+fn spoken_rules(language: StoryLanguage) -> SpokenRules {
+    match language {
+        StoryLanguage::En => SpokenRules {
+            max: MAX_SCRIPT_WORDS,
+            min_tier_a: 22,
+            min_story: 8,
+            instructions: STYLE_CONTRACT,
+            cap_template: CAP_REWRITE_PROMPT_TEMPLATE,
+            lines_language: "",
+            highlight_length: "12-90",
+        },
+        StoryLanguage::Zh => SpokenRules {
+            max: MAX_SCRIPT_UNITS_ZH,
+            min_tier_a: 30,
+            min_story: 11,
+            instructions: STYLE_CONTRACT_ZH,
+            cap_template: CAP_REWRITE_PROMPT_TEMPLATE_ZH,
+            lines_language: LINES_IN_CHINESE,
+            highlight_length: "6-40",
+        },
+    }
+}
+
+static HAN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Script=Han}").unwrap());
+static KANA_HANGUL_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]").unwrap()
+});
+static LATIN_WORD_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\p{Latin}\p{Nd}]+(?:['’][\p{Latin}]+)*").unwrap());
 
 static NON_LATIN_SCRIPT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -83,6 +131,7 @@ pub trait ResearchStore: Send + Sync {
     fn get_latest_broadcast_for_track(
         &self,
         track_key: &str,
+        voice: VoiceId,
     ) -> anyhow::Result<Option<BroadcastNote>>;
     fn save_broadcast(&self, note: &BroadcastNote) -> anyhow::Result<()>;
 }
@@ -230,7 +279,9 @@ pub fn calibrate_highlight_phrase(script: &str, candidate: Option<&str>) -> Opti
     let clean = BARE_URL_RE.replace_all(&clean, "");
     let clean = js_trim(&clean);
     let len = utf16_len(clean);
-    if !(10..=110).contains(&len) {
+    // A Chinese key phrase says as much in fewer characters.
+    let min_len = if HAN_RE.is_match(clean) { 5 } else { 10 };
+    if !(min_len..=110).contains(&len) {
         return None;
     }
 
@@ -290,7 +341,9 @@ pub fn build_minimal_id_note(
         String::new()
     };
 
-    let script = if !non_latin_title && !non_latin_artist {
+    let script = if voice_id.language() == StoryLanguage::Zh {
+        minimal_id_script_zh(&clean_title, &track.artist, track.year)
+    } else if !non_latin_title && !non_latin_artist {
         format!(
             "Now spinning{year_part}. {}, \"{clean_title}.\"",
             track.artist
@@ -325,14 +378,50 @@ pub fn build_minimal_id_note(
     }
 }
 
+/// The Chinese Tier C line; kana and hangul are left out because the Chinese
+/// voice can't read them.
+fn minimal_id_script_zh(title: &str, artist: &str, year: Option<i32>) -> String {
+    let lead = match year {
+        Some(y) if y != 0 => format!("正在播放一首 {y} 年的歌"),
+        _ => "正在播放".to_string(),
+    };
+    let readable = |s: &str| !s.is_empty() && !KANA_HANGUL_RE.is_match(s);
+    match (readable(artist), readable(title)) {
+        (true, true) => format!("{lead}：{artist} 的《{title}》。"),
+        (true, false) => format!("{lead}：{artist} 的作品。"),
+        _ => format!("{lead}。"),
+    }
+}
+
 /// `text.split(/\s+/).filter(Boolean).length`.
 pub fn count_words(text: &str) -> usize {
     text.split(is_js_space).filter(|w| !w.is_empty()).count()
 }
 
-/// Tier for a live-researched note: A needs a high-confidence fact and at least 22 words.
-pub fn live_tier(facts: &[VerifiedFact], script: &str) -> StoryTier {
-    if facts.iter().any(|f| f.confidence == Confidence::High) && count_words(script) >= 22 {
+/// How long a script is to say: English counts words; Chinese counts each Chinese
+/// character and each word in Latin letters or digits as one.
+pub fn spoken_length(text: &str, language: StoryLanguage) -> usize {
+    match language {
+        StoryLanguage::En => count_words(text),
+        StoryLanguage::Zh => HAN_RE.find_iter(text).count() + LATIN_WORD_RE.find_iter(text).count(),
+    }
+}
+
+/// Whether the language's voice can read `text`: the English voice reads Latin
+/// script only; the Chinese voice needs Chinese and can't read kana or hangul.
+pub fn is_readable(text: &str, language: StoryLanguage) -> bool {
+    match language {
+        StoryLanguage::En => !has_non_latin_script(text),
+        StoryLanguage::Zh => HAN_RE.is_match(text) && !KANA_HANGUL_RE.is_match(text),
+    }
+}
+
+/// Tier for a live-researched note: A needs a high-confidence fact and enough story
+/// (22 English words, 30 Chinese units).
+pub fn live_tier(facts: &[VerifiedFact], script: &str, language: StoryLanguage) -> StoryTier {
+    if facts.iter().any(|f| f.confidence == Confidence::High)
+        && spoken_length(script, language) >= spoken_rules(language).min_tier_a
+    {
         StoryTier::A
     } else {
         StoryTier::B
@@ -346,6 +435,19 @@ pub fn cached_tier(facts: &[VerifiedFact]) -> StoryTier {
     } else {
         StoryTier::B
     }
+}
+
+/// Joins lines with a space, except after Chinese punctuation, which needs none.
+fn join_lines(lines: &[&str]) -> String {
+    const FULL_WIDTH_END: [char; 9] = ['。', '！', '？', '，', '；', '：', '」', '』', '）'];
+    let mut out = String::new();
+    for line in lines {
+        if !out.is_empty() && !out.ends_with(FULL_WIDTH_END) {
+            out.push(' ');
+        }
+        out.push_str(line);
+    }
+    out
 }
 
 /// Joins the model's `lines`, keeping a sentence only if every fact it cites is
@@ -391,7 +493,7 @@ fn assemble_grounded_script(
             // Otherwise the sentence relies on a dropped or unverified fact: drop it.
         }
         if has_grounded_line && !kept.is_empty() {
-            return sanitize_display_script(&kept.join(" "), track);
+            return sanitize_display_script(&join_lines(&kept), track);
         }
     }
 
@@ -414,16 +516,19 @@ pub struct CappedScript {
     pub highlight_phrase: Option<String>,
 }
 
-/// Enforces [`MAX_SCRIPT_WORDS`]: when the script overshoots, asks `rewrite` once
-/// for a shorter version from the same verified facts, and keeps it only if it is
-/// shorter, still grounded and Latin-script. Otherwise the original stands.
+/// Enforces the language's ceiling ([`MAX_SCRIPT_WORDS`], [`MAX_SCRIPT_UNITS_ZH`]):
+/// when the script overshoots, asks `rewrite` once for a shorter version from the
+/// same verified facts, and keeps it only if it is shorter, still grounded and
+/// readable by the voice. Otherwise the original stands.
 /// Only a cancellation ([`crate::llm::Aborted`]) is returned as an error.
+#[allow(clippy::too_many_arguments)]
 pub async fn cap_script_length<F, Fut>(
     script: &str,
     highlight_phrase: Option<&str>,
     facts: &[IndexedClaim],
     valid_fact_indices: &HashSet<usize>,
     track: &SpotifyTrack,
+    language: StoryLanguage,
     rewrite: F,
 ) -> anyhow::Result<CappedScript>
 where
@@ -434,20 +539,22 @@ where
         script: script.to_string(),
         highlight_phrase: highlight_phrase.map(str::to_string),
     };
-    let words = count_words(script);
-    if words <= MAX_SCRIPT_WORDS {
+    let rules = spoken_rules(language);
+    let words = spoken_length(script, language);
+    if words <= rules.max {
         return Ok(original);
     }
 
     let facts_json = serde_json::to_string_pretty(facts)?;
     let prompt = fill(
-        CAP_REWRITE_PROMPT_TEMPLATE,
+        rules.cap_template,
         &[
             ("words", &words.to_string()),
-            ("max_words", &MAX_SCRIPT_WORDS.to_string()),
-            ("target_words", &(MAX_SCRIPT_WORDS - 10).to_string()),
+            ("max_words", &rules.max.to_string()),
+            ("target_words", &(rules.max - 10).to_string()),
             ("script", script),
             ("facts_json", &facts_json),
+            ("highlight_length", rules.highlight_length),
         ],
     );
 
@@ -460,7 +567,10 @@ where
         return Ok(original);
     };
     let shorter = assemble_grounded_script(parsed.get("lines"), None, valid_fact_indices, track);
-    if shorter.is_empty() || count_words(&shorter) >= words || has_non_latin_script(&shorter) {
+    if shorter.is_empty()
+        || spoken_length(&shorter, language) >= words
+        || !is_readable(&shorter, language)
+    {
         return Ok(original);
     }
     Ok(CappedScript {
@@ -514,9 +624,11 @@ impl ResearchPipeline {
         let track_key = make_track_key(&opts.track.artist, &opts.track.name);
         let clean_title = normalize_track_title(&opts.track.name);
         let mut track = opts.track.clone();
+        let language = opts.voice_id.language();
+        let rules = spoken_rules(language);
 
         let Ok(token) = self.credentials.bearer().await else {
-            if let Some(existing) = self.store.get_latest_broadcast_for_track(&track_key)? {
+            if let Some(existing) = self.store.get_latest_broadcast_for_track(&track_key, opts.voice_id)? {
                 return Ok(existing);
             }
             let minimal = build_minimal_id_note(&track, opts.voice_id, SourceMode::MinimalId);
@@ -526,7 +638,7 @@ impl ResearchPipeline {
 
         let request = |input: String, enable_web_search: bool| LlmRequest {
             bearer_token: token.clone(),
-            instructions: STYLE_CONTRACT.to_string(),
+            instructions: rules.instructions.to_string(),
             input,
             enable_web_search,
             model: None,
@@ -585,6 +697,23 @@ impl ResearchPipeline {
 
         // Fast path: cached verified fact sheet -> offline scriptwriter, no web search.
         if !usable_cached.is_empty() {
+            // The fact sheet has no year; a story already saved in another
+            // language may have one from its research.
+            if track.year.unwrap_or(0) == 0 {
+                for voice in VoiceId::ALL {
+                    if let Some(y) = self
+                        .store
+                        .get_latest_broadcast_for_track(&track_key, voice)?
+                        .and_then(|n| n.track.year)
+                    {
+                        track.year = Some(y);
+                        break;
+                    }
+                }
+            }
+            let year = track
+                .year
+                .map_or_else(|| "Unknown".to_string(), |y| y.to_string());
             let offline_facts: Vec<OfflineFact> = usable_cached
                 .iter()
                 .enumerate()
@@ -603,6 +732,8 @@ impl ResearchPipeline {
                     ("album", &album),
                     ("year", &year),
                     ("category_guidance", &category_guidance),
+                    ("lines_language", rules.lines_language),
+                    ("highlight_length", rules.highlight_length),
                     ("facts_json", &serde_json::to_string_pretty(&offline_facts)?),
                 ],
             );
@@ -616,7 +747,7 @@ impl ResearchPipeline {
                     &valid,
                     &track,
                 );
-                if !assembled.is_empty() && !has_non_latin_script(&assembled) {
+                if !assembled.is_empty() && is_readable(&assembled, language) {
                     let claims: Vec<IndexedClaim> = usable_cached
                         .iter()
                         .enumerate()
@@ -631,6 +762,7 @@ impl ResearchPipeline {
                         &claims,
                         &valid,
                         &track,
+                        language,
                         rewrite,
                     )
                     .await?;
@@ -669,6 +801,8 @@ impl ResearchPipeline {
                 ("album", &album),
                 ("year", &year),
                 ("category_guidance", &category_guidance),
+                ("lines_language", rules.lines_language),
+                ("highlight_length", rules.highlight_length),
             ],
         );
         let live = self.llm.respond(request(prompt, true)).await?;
@@ -694,8 +828,8 @@ impl ResearchPipeline {
             )
         };
         if usable_facts.is_empty()
-            || count_words(&grounded_script) < 8
-            || has_non_latin_script(&grounded_script)
+            || spoken_length(&grounded_script, language) < rules.min_story
+            || !is_readable(&grounded_script, language)
         {
             // A confirmed lookup without enough verified evidence: a Tier C live_research note.
             let minimal = build_minimal_id_note(&track, opts.voice_id, SourceMode::LiveResearch);
@@ -727,6 +861,7 @@ impl ResearchPipeline {
             &claims,
             &valid_fact_indices,
             &track,
+            language,
             rewrite,
         )
         .await?;
@@ -735,7 +870,7 @@ impl ResearchPipeline {
             id: new_note_id(),
             track_key: track_key.clone(),
             track,
-            tier: live_tier(&usable_facts, &capped.script),
+            tier: live_tier(&usable_facts, &capped.script, language),
             hook_dimension: hook_dimension(&parsed),
             highlight_phrase: calibrate_highlight_phrase(
                 &capped.script,

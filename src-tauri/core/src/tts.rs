@@ -12,7 +12,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::types::{TtsEngine, TtsStatus, VoiceId};
+use crate::types::{StoryLanguage, TtsEngine, TtsStatus, VoiceId};
 
 pub const FISH_TTS_URL: &str = "https://api.fish.audio/v1/tts";
 pub const FISH_MODEL: &str = "s3-pro";
@@ -22,6 +22,8 @@ pub const FISH_TIMEOUT: Duration = Duration::from_secs(60);
 /// What "Preview voice" in Settings says (`/api/voice/preview` in v19).
 pub const VOICE_PREVIEW_SAMPLE: &str =
     "You're tuned into Liner Notes. Here's the story behind the track playing now.";
+/// The same line for a Chinese voice.
+pub const VOICE_PREVIEW_SAMPLE_ZH: &str = "你正在收听 Liner Notes。接下来，讲讲正在播放的这首歌背后的故事。";
 /// Shown when a preview is asked for without a Fish Audio key (v19 answered HTTP 503 with this).
 pub const VOICE_PREVIEW_NEEDS_KEY: &str = "Connect Fish Audio in Settings to hear the voice.";
 
@@ -74,7 +76,11 @@ pub async fn synthesize_preview(
     tts: &dyn Tts,
     voice: VoiceId,
 ) -> Result<Option<Synth>, TtsError> {
-    tts.synthesize(VOICE_PREVIEW_SAMPLE, voice, &CancellationToken::new())
+    let sample = match voice.language() {
+        StoryLanguage::En => VOICE_PREVIEW_SAMPLE,
+        StoryLanguage::Zh => VOICE_PREVIEW_SAMPLE_ZH,
+    };
+    tts.synthesize(sample, voice, &CancellationToken::new())
         .await
 }
 
@@ -87,45 +93,52 @@ fn re(pattern: &str) -> Regex {
 
 /// Each step of `normalizeForSpeech`, in order. JS `\d` and `\b` are ASCII-only, hence
 /// `[0-9]` and `(?-u:\b)`.
-static SPEECH_RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
+/// The third field marks the steps only English speech takes: they drop
+/// non-Latin text an English voice would stumble over.
+static SPEECH_RULES: LazyLock<Vec<(Regex, &'static str, bool)>> = LazyLock::new(|| {
     vec![
-        (re(r"\(\s*\[[^\]]*\]\([^)]*\)\s*\)"), ""), // ([site](url))
-        (re(r"\[([^\]]+)\]\((https?://[^)]+)\)"), "${1}"), // [label](url) -> label
-        (re(r"https?://\S+"), ""),
-        (re(r"【[^】]*】"), ""),
-        (re(r"\[[0-9]+\]"), ""),
+        (re(r"\(\s*\[[^\]]*\]\([^)]*\)\s*\)"), "", false), // ([site](url))
+        (re(r"\[([^\]]+)\]\((https?://[^)]+)\)"), "${1}", false), // [label](url) -> label
+        (re(r"https?://\S+"), "", false),
+        (re(r"【[^】]*】"), "", false),
+        (re(r"\[[0-9]+\]"), "", false),
         (
             re(&format!(r"[(（][^)）]*[{SPEECH_SCRIPTS}][^)）]*[)）]")),
             "",
+            true,
         ),
         (
             re(&format!(
                 r"[{SPEECH_SCRIPTS}\p{{Script=Cyrillic}}\p{{Script=Arabic}}\p{{Script=Thai}}\p{{Script=Devanagari}}]"
             )),
             "",
+            true,
         ),
-        (re(r"[“”]"), "\""),
-        (re(r"[‘’]"), "'"),
-        (re(r"\s*[—–]\s*"), ", "),
-        (re(r"(?i)(?-u:\b)(?:feat|ft)\.\s*"), "featuring "),
-        (re(r"(?i)(?-u:\b)Vol\.\s*([0-9]+)"), "Volume ${1}"),
-        (re(r"(?i)(?-u:\b)No\.\s*([0-9]+)"), "Number ${1}"),
-        (re(r"(?i)(?-u:\b)Pt\.\s*"), "Part "),
-        (re(r"(?-u:\b)A&R(?-u:\b)"), "A and R"),
-        (re(r"[*_`]"), ""),
-        (re(r"\s+([.,;:])"), "${1}"),
-        (re(r",\s*,+"), ", "),
-        (re(r"\s{2,}"), " "),
+        (re(r"[“”]"), "\"", false),
+        (re(r"[‘’]"), "'", false),
+        (re(r"\s*[—–]\s*"), ", ", false),
+        (re(r"(?i)(?-u:\b)(?:feat|ft)\.\s*"), "featuring ", false),
+        (re(r"(?i)(?-u:\b)Vol\.\s*([0-9]+)"), "Volume ${1}", false),
+        (re(r"(?i)(?-u:\b)No\.\s*([0-9]+)"), "Number ${1}", false),
+        (re(r"(?i)(?-u:\b)Pt\.\s*"), "Part ", false),
+        (re(r"(?-u:\b)A&R(?-u:\b)"), "A and R", false),
+        (re(r"[*_`]"), "", false),
+        (re(r"\s+([.,;:])"), "${1}", false),
+        (re(r",\s*,+"), ", ", false),
+        (re(r"\s{2,}"), " ", false),
     ]
 });
 
 static BRACKET_CUE_RE: LazyLock<Regex> = LazyLock::new(|| re(r"\[([^\]]*)\]"));
 
-/// Converts a display liner-note script into clean spoken English prose while
-/// leaving the card's display typography untouched.
-pub fn normalize_for_speech(text: &str) -> String {
+/// Converts a display liner-note script into clean spoken prose in `language`
+/// while leaving the card's display typography untouched.
+pub fn normalize_for_speech(text: &str, language: StoryLanguage) -> String {
     let mut s = text.to_string();
-    for (pattern, replacement) in SPEECH_RULES.iter() {
+    for (pattern, replacement, english_only) in SPEECH_RULES.iter() {
+        if *english_only && language != StoryLanguage::En {
+            continue;
+        }
         s = pattern.replace_all(&s, *replacement).into_owned();
     }
     s.trim().to_string()
@@ -133,9 +146,9 @@ pub fn normalize_for_speech(text: &str) -> String {
 
 /// The exact text sent to Fish: normalized, with any surviving `[brackets]` unwrapped
 /// because Fish reads them as delivery cues.
-pub fn spoken_text(text: &str) -> String {
+pub fn spoken_text(text: &str, language: StoryLanguage) -> String {
     BRACKET_CUE_RE
-        .replace_all(&normalize_for_speech(text), "${1}")
+        .replace_all(&normalize_for_speech(text, language), "${1}")
         .trim()
         .to_string()
 }
@@ -272,7 +285,7 @@ impl Tts for FishTts {
         let Some(api_key) = self.key() else {
             return Ok(None);
         };
-        let spoken = spoken_text(text);
+        let spoken = spoken_text(text, voice.language());
         if spoken.is_empty() {
             return Ok(None);
         }
@@ -349,11 +362,16 @@ mod tests {
     fn normalizes_display_text_for_speech() {
         let spoken = normalize_for_speech(
             "Yorushika (ヨルシカ) — feat. Vol. 2, No. 1 [link](https://example.com).",
+            StoryLanguage::En,
         );
         assert_eq!(spoken, "Yorushika, featuring Volume 2, Number 1 link.");
         assert_eq!(
-            spoken_text("The [warmly] A&R man’s pick"),
+            spoken_text("The [warmly] A&R man’s pick", StoryLanguage::En),
             "The warmly A and R man's pick"
+        );
+        assert_eq!(
+            spoken_text("王菲的《暧昧》【1】收在专辑里[1]。", StoryLanguage::Zh),
+            "王菲的《暧昧》收在专辑里。"
         );
     }
 
@@ -555,5 +573,11 @@ mod tests {
             .unwrap();
         let body: serde_json::Value = serde_json::from_slice(&server.requests()[0].body).unwrap();
         assert_eq!(body["text"], VOICE_PREVIEW_SAMPLE);
+        synthesize_preview(&tts, VoiceId::FishYuwei)
+            .await
+            .unwrap()
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&server.requests()[1].body).unwrap();
+        assert_eq!(body["text"], VOICE_PREVIEW_SAMPLE_ZH);
     }
 }
