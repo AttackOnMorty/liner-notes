@@ -193,26 +193,6 @@ export function SettingsModal({
           {/* Sound: the one thing you come back to adjust */}
           <FieldSet>
             <FieldLegend>Sound</FieldLegend>
-            <Field orientation="horizontal">
-              <FieldContent>
-                <FieldTitle id={`${ids}-auto`}>Read stories aloud</FieldTitle>
-                <FieldDescription>
-                  {settings.autoSpeak
-                    ? "At the start of each song that has one"
-                    : "Stories stay on the card; press Hear to listen"}
-                </FieldDescription>
-              </FieldContent>
-              <Button
-                variant="outline"
-                size="sm"
-                role="switch"
-                aria-checked={settings.autoSpeak}
-                aria-labelledby={`${ids}-auto`}
-                onClick={() => void updateSettings({ autoSpeak: !settings.autoSpeak })}
-              >
-                {settings.autoSpeak ? "On" : "Off"}
-              </Button>
-            </Field>
             <Field>
               <div className="flex items-baseline justify-between gap-3">
                 <FieldLabel id={`${ids}-duck`}>Music volume during stories</FieldLabel>

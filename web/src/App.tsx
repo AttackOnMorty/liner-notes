@@ -41,6 +41,7 @@ import {
   setWindowAlwaysOnTop,
   stopListening,
   subscribeRadioEvents,
+  updateSettings,
 } from "./api";
 import { cleanDisplayMeta, formatClock, formatShortSourceLabel, trackSubtitle } from "./format";
 import { ClippedText } from "./components/ClippedText";
@@ -813,6 +814,22 @@ export function App() {
 
   const tools = (
     <>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => void updateSettings({ autoSpeak: !settings.autoSpeak })}
+            aria-label="Read stories aloud"
+            aria-pressed={settings.autoSpeak}
+          >
+            <Icon name={settings.autoSpeak ? "volume-2" : "volume-off"} />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {settings.autoSpeak ? "Reading stories aloud" : "Stories stay on the card"}
+        </TooltipContent>
+      </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
           <Button

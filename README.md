@@ -14,7 +14,7 @@ Each story is researched with web search, kept only when it rests on facts with 
 - **A song that wasn't prepared stays silent.** Its story appears on the card when ready; press **Hear** to listen.
 - **Pressing play at the very start of a paused song that has a story** reads it.
 - **Nothing is read late in a song**, and songs without a solid, sourced story are never read aloud.
-- **Turn off Read stories aloud in Settings** to keep stories on the card only; **Hear** still reads them.
+- **The speaker button at the top turns reading aloud off**: stories then stay on the card, and **Hear** still reads them.
 - You can ask follow-up questions about the current song in the chat box.
 
 ## Requirements
