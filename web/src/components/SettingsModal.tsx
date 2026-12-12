@@ -217,7 +217,6 @@ export function SettingsModal({
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldTitle>Story language</FieldTitle>
-                <FieldDescription>Stories, the voice and answers</FieldDescription>
               </FieldContent>
               <div role="group" aria-label="Story language" className="flex gap-1.5">
                 {STORY_LANGUAGES.map(({ value, label }) => (
