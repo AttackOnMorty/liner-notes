@@ -1,7 +1,7 @@
 <div align="center">
   <img src="src-tauri/icons/128x128@2x.png" width="128" height="128" alt="Liner Notes icon">
   <h1>Liner Notes</h1>
-  <p><b>The story behind the song playing in Spotify, read aloud like a late-night radio host.</b></p>
+  <p><b>Hear the story behind the song playing in Spotify, read aloud like a late-night radio host.</b></p>
 
   [![Download](https://img.shields.io/github/v/release/AttackOnMorty/liner-notes?label=download&style=flat-square)](https://github.com/AttackOnMorty/liner-notes/releases/latest)
   ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue?style=flat-square)

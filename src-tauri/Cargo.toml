@@ -1,7 +1,7 @@
 [package]
 name = "liner-notes"
 version = "0.1.0"
-description = "Verified liner notes for the song playing in Spotify, read aloud between the music"
+description = "Hear the story behind the song playing in Spotify, read aloud like a late-night radio host."
 edition = "2021"
 
 [workspace]

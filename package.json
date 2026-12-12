@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Late-night independent radio liner notes companion for Spotify.app on macOS",
+  "description": "Hear the story behind the song playing in Spotify, read aloud like a late-night radio host.",
   "scripts": {
     "dev": "vite --port 47820",
     "build": "pnpm run typecheck && pnpm run build:web",
