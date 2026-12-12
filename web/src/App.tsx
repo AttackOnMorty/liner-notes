@@ -1096,20 +1096,23 @@ export function App() {
                   ? null
                   : sourceLinks(uniqueSources.map((s) => ({ label: s.label, title: s.fullLabel, url: s.url })))}
               </p>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => void handleRefresh()}
-                    disabled={Boolean(researchProgress) || refreshing}
-                    aria-label="Look this song up again"
-                  >
-                    {refreshing ? <Spinner /> : <Icon name="rotate-cw" />}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Look this song up again</TooltipContent>
-              </Tooltip>
+              {/* Hidden while a story loads: the skeleton already says so. */}
+              {!researchProgress && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => void handleRefresh()}
+                      disabled={refreshing}
+                      aria-label="Look this song up again"
+                    >
+                      <Icon name="rotate-cw" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Look this song up again</TooltipContent>
+                </Tooltip>
+              )}
             </div>
           </CardContent>
         </ScrollArea>
