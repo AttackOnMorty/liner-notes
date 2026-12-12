@@ -10,7 +10,7 @@
   [English](README.md) | 简体中文
 </div>
 
-https://github.com/user-attachments/assets/DEMO_VIDEO_ID
+https://github.com/user-attachments/assets/ad3e0b70-2b38-42b1-80d1-82feda33566c
 
 <sub>请打开声音。Spotify 开始播放 Mazzy Star 的《Look On Down From The Bridge》，读故事时音乐压低，读完再恢复。</sub>
 

@@ -10,7 +10,7 @@
   English | [简体中文](README.zh-CN.md)
 </div>
 
-https://github.com/user-attachments/assets/DEMO_VIDEO_ID
+https://github.com/user-attachments/assets/ad3e0b70-2b38-42b1-80d1-82feda33566c
 
 <sub>Sound on. Mazzy Star's "Look On Down From The Bridge" starts in Spotify; the music dips while its story is read, then comes back up.</sub>
 
