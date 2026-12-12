@@ -1,6 +1,6 @@
 # Releasing
 
-Releases are built on GitHub Actions (`.github/workflows/release.yml`) when you push a tag like `v0.1.0`. The workflow runs the tests, builds a universal app, signs and notarizes it, and uploads a **draft** release with the `.dmg` and the updater files. Nothing is published until you publish the draft.
+Releases are built on GitHub Actions (`.github/workflows/release.yml`) when you run it from main. The workflow runs the tests, builds a universal app, signs and notarizes it, and uploads a **draft** release with the `.dmg` and the updater files. Nothing is published until you publish the draft.
 
 ## One-time setup
 
@@ -37,7 +37,7 @@ Create a public repo named `homebrew-tap` and copy `packaging/homebrew/liner-not
 
 ## Each release
 
-1. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, then commit.
-2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
-3. When the workflow finishes, open the draft release, check the notes, download the `.dmg` and open it once on your Mac, then **Publish**. The updater only sees published releases.
+1. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/core/Cargo.toml` and `package.json`, then commit and push to main.
+2. Run the workflow: `gh workflow run release.yml` (or Actions → Release → Run workflow).
+3. When the workflow finishes, open the draft release, check the notes, download the `.dmg` and open it once on your Mac, then **Publish**. Publishing creates the tag `v<version>` on the commit it built. The updater only sees published releases.
 4. Update the cask in the tap: set `version`, and `sha256` to the output of `shasum -a 256 "Liner.Notes_<version>_universal.dmg"`.

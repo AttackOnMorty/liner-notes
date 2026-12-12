@@ -1,16 +1,19 @@
 name: Release
 
-# Push a tag like v0.1.0 to build, sign, notarize and upload a draft release.
-# The secrets it needs are listed in docs/RELEASING.md.
+# Run from main (Actions → Release → Run workflow, or `gh workflow run release.yml`)
+# to build, sign, notarize and upload a draft release tagged v<version>.
+# It runs on main rather than on a tag push so the Rust cache it saves is
+# reused by the next release: GitHub never lets one tag's run read another
+# tag's cache. The secrets it needs are listed in docs/RELEASING.md.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,8 +51,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Liner Notes ${{ github.ref_name }}
+          tagName: v__VERSION__
+          releaseName: Liner Notes v__VERSION__
           releaseBody: See the README for setup.
           releaseDraft: true
           includeUpdaterJson: true

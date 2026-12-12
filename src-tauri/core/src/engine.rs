@@ -344,6 +344,8 @@ pub struct RadioEngine {
     emit_count: AtomicU64,
     poll_in_flight: AtomicBool,
     queue_poll_in_flight: AtomicBool,
+    /// Serialises live ducking changes so the newest setting lands last.
+    retarget_lock: tokio::sync::Mutex<()>,
 }
 
 impl RadioEngine {
@@ -406,6 +408,7 @@ impl RadioEngine {
                 emit_count: AtomicU64::new(0),
                 poll_in_flight: AtomicBool::new(false),
                 queue_poll_in_flight: AtomicBool::new(false),
+                retarget_lock: tokio::sync::Mutex::new(()),
             }
         });
         let first = engine.build_snapshot(&engine.lock())?;
@@ -713,6 +716,18 @@ impl RadioEngine {
         self.broadcaster.stop_playback(STOP_FADE_MS).await;
         if self.emit_count() == before {
             self.emit();
+        }
+    }
+
+    /// The ducking settings changed: apply them to a story being read now.
+    /// Reads the settings inside the lock, so a burst of slider changes ends
+    /// on the newest one whatever order the calls arrive in.
+    pub async fn apply_ducking_settings(&self) {
+        let _guard = self.retarget_lock.lock().await;
+        if let Ok(s) = self.store.get_settings(&*self.secrets) {
+            self.broadcaster
+                .retarget_duck(s.ducking_enabled, s.ducking_ratio)
+                .await;
         }
     }
 

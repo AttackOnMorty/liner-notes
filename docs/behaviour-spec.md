@@ -194,6 +194,8 @@ Added 2026-12-12. The UI text stays English.
 - **DUCK-21** Fresh state for ducking: reuse the last polled state if < 250 ms old and newer than the last volume change; else read playback state (`SB:718-731`).
   Test: `core/src/broadcaster.rs::fresh_known_state_skips_the_read`; `core/src/engine/tests.rs::ducking_reuses_a_fresh_poll_and_reads_again_when_it_is_stale`
 - **DUCK-22** Every ducking status change emits a snapshot (`SB:416-419`, `IX:347-349`).
+
+- **DUCK-23** Changing `duckingRatio` or `duckingEnabled` while a story is read over ducked music moves the music to the new level at once (ducking off → the original volume); the restore then ramps up from that level. Calls are serialised and read the newest settings, so a slider burst ends on its last value. No effect outside the Speaking phase (added 2026-12-12; `broadcaster.rs` `retarget_duck`, tests `a_ducking_change_mid_story_moves_the_music_now`, `a_ducking_change_with_no_story_does_nothing`).
   Test: `core/src/engine/tests.rs::every_ducking_change_is_a_snapshot`
 
 ## 5. Queue lookahead (LOOK)

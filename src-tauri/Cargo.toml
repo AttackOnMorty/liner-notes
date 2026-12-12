@@ -1,6 +1,6 @@
 [package]
 name = "liner-notes"
-version = "0.1.1"
+version = "0.1.2"
 description = "A late-night radio host for Spotify on your Mac, telling the story behind the songs you play."
 edition = "2021"
 

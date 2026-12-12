@@ -350,6 +350,37 @@ impl Broadcaster {
         st.last_volume_mutation_at = Some(Instant::now());
     }
 
+    /// The ducking settings changed while a story is read over lowered music:
+    /// move the music to the new level now instead of at the next story.
+    /// Turning ducking off brings it back to the original volume.
+    pub async fn retarget_duck(&self, ducking_enabled: bool, ducking_ratio: f64) {
+        let next = {
+            let st = self.lock();
+            let d = &st.ducking;
+            let (DuckingPhase::Speaking, Some(original), Some(current)) =
+                (d.phase, d.original_volume, d.ducked_volume)
+            else {
+                return;
+            };
+            let target = if ducking_enabled && ducking_ratio < NO_DUCK_RATIO {
+                duck_volume(original, ducking_ratio)
+            } else {
+                original
+            };
+            if target == current {
+                return;
+            }
+            DuckingStatus {
+                ducked_volume: Some(target),
+                ..d.clone()
+            }
+        };
+        let target = next.ducked_volume.unwrap_or_default();
+        if self.set_volume(target).await.is_ok() && self.lock().ducking.phase == DuckingPhase::Speaking {
+            self.set_ducking(next);
+        }
+    }
+
     /// `interruptVoiceKeepDuck`: stops the voice at once without bringing the
     /// music back up, for a handoff straight into a prepared next track.
     pub fn interrupt_voice_keep_duck(&self) {
@@ -629,14 +660,16 @@ impl Broadcaster {
             if !self.owns(my_token) {
                 return Ok(());
             }
+            // The level may have moved since the duck (retarget_duck).
+            let from = self.lock().ducking.ducked_volume.unwrap_or(duck_vol);
             self.set_ducking(DuckingStatus {
                 active: true,
                 phase: DuckingPhase::Restoring,
                 original_volume: Some(original),
-                ducked_volume: Some(duck_vol),
+                ducked_volume: Some(from),
                 ..DuckingStatus::default()
             });
-            self.ramp_volume(duck_vol, original, opts.duck_up_ms, RampCurve::EaseInOut)
+            self.ramp_volume(from, original, opts.duck_up_ms, RampCurve::EaseInOut)
                 .await;
             if !self.owns(my_token) {
                 return Ok(());
@@ -1152,6 +1185,46 @@ mod tests {
         assert_eq!(player.volume(), 100.0);
         assert_eq!(audio.stops(), 1);
         assert!(!b.is_ducked_or_active());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_ducking_change_mid_story_moves_the_music_now() {
+        let player = FakePlayer::playing(100.0);
+        let audio = FakeAudio::new(10_000);
+        let (b, _) = setup(&player, &audio);
+
+        let task = {
+            let b = b.clone();
+            tokio::spawn(async move { b.broadcast_over_spotify(&voice(), opts()).await })
+        };
+        sleep(Duration::from_millis(2000)).await;
+        assert_eq!(player.volume(), 60.0);
+
+        b.retarget_duck(true, 0.3).await;
+        assert_eq!(player.volume(), 30.0, "the slider is heard at once");
+        assert_eq!(b.get_ducking_status().ducked_volume, Some(30.0));
+
+        b.retarget_duck(false, 0.3).await;
+        assert_eq!(player.volume(), 100.0, "ducking off brings the music back");
+
+        b.retarget_duck(true, 0.5).await;
+        assert_eq!(player.volume(), 50.0);
+        sleep(Duration::from_millis(1)).await;
+        let before_end = player.now_ms();
+        task.await.unwrap().unwrap();
+        let up = player.sets_after(before_end);
+        assert!(up[0].1 < 60, "the restore starts from 50, not the old 60: {up:?}");
+        assert_monotonic(&volumes(&up), true);
+        assert_eq!(player.volume(), 100.0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_ducking_change_with_no_story_does_nothing() {
+        let player = FakePlayer::playing(100.0);
+        let audio = FakeAudio::new(0);
+        let (b, _) = setup(&player, &audio);
+        b.retarget_duck(true, 0.3).await;
+        assert!(player.sets().is_empty());
     }
 
     #[tokio::test(start_paused = true)]

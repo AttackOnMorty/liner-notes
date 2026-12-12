@@ -264,6 +264,9 @@ impl AppCore {
             self.engine.on_language_changed().map_err(friendly)?;
         } else {
             self.engine.emit();
+            if patch.ducking_enabled.is_some() || patch.ducking_ratio.is_some() {
+                self.engine.apply_ducking_settings().await;
+            }
         }
         Ok(updated)
     }

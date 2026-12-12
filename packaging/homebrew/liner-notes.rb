@@ -17,6 +17,7 @@ cask "liner-notes" do
   zap trash: [
     "~/Library/Application Support/Liner Notes",
     "~/Library/Caches/app.linernotes",
+    "~/Library/Preferences/app.linernotes.plist",
     "~/Library/WebKit/app.linernotes",
   ]
 end
