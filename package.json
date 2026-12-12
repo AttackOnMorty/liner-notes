@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Hear the story behind the song playing in Spotify, read aloud like a late-night radio host.",
+  "description": "A late-night radio host for Spotify on your Mac, telling the story behind the songs you play.",
   "scripts": {
     "dev": "vite --port 47820",
     "build": "pnpm run typecheck && pnpm run build:web",

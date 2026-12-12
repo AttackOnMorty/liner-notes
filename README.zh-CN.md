@@ -1,7 +1,7 @@
 <div align="center">
   <img src="src-tauri/icons/128x128@2x.png" width="128" height="128" alt="Liner Notes 图标">
   <h1>Liner Notes</h1>
-  <p><b>Spotify 正在放的这首歌背后的故事，像深夜电台主持人一样读给你听。</b></p>
+  <p><b>给 Spotify 配一位深夜电台主持人，讲你听的歌背后的故事。</b></p>
 
   [![Download](https://img.shields.io/github/v/release/AttackOnMorty/liner-notes?label=download&style=flat-square)](https://github.com/AttackOnMorty/liner-notes/releases/latest)
   ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue?style=flat-square)
@@ -22,6 +22,13 @@ https://github.com/user-attachments/assets/ad3e0b70-2b38-42b1-80d1-82feda33566c
 - **可以追问。** 对这首歌有问题，直接打字问，会得到简短的回答。
 - **中文或英文。** 故事、声音和回答都跟着你选的语言走。
 
+## 需要什么
+
+- **macOS 13 或更高版本**，以及 Spotify 桌面版。
+- **一个 ChatGPT 账号。** 在 App 里登录，查资料用的是这个账号。
+- **一个 Fish Audio API key**，在 [fish.audio](https://fish.audio) 获取，用来朗读故事。费用见 [常见问题](#要花多少钱)。
+- **可选：Spotify Premium**，用来提前给播放队列里的歌准备故事。见 [常见问题](#spotify-允许这样用吗)。
+
 ## 安装
 
 ```bash
@@ -29,13 +36,6 @@ brew install --cask AttackOnMorty/tap/liner-notes
 ```
 
 也可以从 [Releases](https://github.com/AttackOnMorty/liner-notes/releases/latest) 下载 `.dmg`。App 会自动更新。
-
-## 需要什么
-
-- **macOS 13 或更高版本**，以及 Spotify 桌面版。
-- **一个 ChatGPT 账号。** 在 App 里登录，查资料用的是这个账号。
-- **一个 Fish Audio API key**，在 [fish.audio](https://fish.audio) 获取，用来朗读故事。费用见 [常见问题](#要花多少钱)。
-- **可选：Spotify Premium**，用来提前给播放队列里的歌准备故事。见 [常见问题](#spotify-允许这样用吗)。
 
 ## 设置
 
