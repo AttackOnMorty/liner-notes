@@ -77,6 +77,8 @@ pub const QUEUE_DELAY_AFTER_READY: Duration = Duration::from_millis(1_000);
 pub const QUEUE_DELAY_AFTER_BOOT: Duration = Duration::from_millis(500);
 /// Tracks read from the queue (LOOK-03).
 pub const QUEUE_LOOKAHEAD: usize = 4;
+/// Upcoming songs prepared ahead of time, one at a time in queue order (LOOK-05).
+pub const PREPARE_AHEAD: usize = 2;
 /// Pressing play below this position reads the prepared story (TRK-24).
 pub const PRESS_PLAY_MAX_POSITION_SEC: f64 = 1.5;
 /// Past this share of a song (longer than [`PRELOADED_MIN_DURATION_SEC`]) the host stays quiet (SPK-03).
@@ -212,6 +214,8 @@ struct State {
     last_seen_bridge_error: Option<String>,
     last_poll_at: Option<Instant>,
     in_flight_prepares: HashMap<String, SharedPrepare>,
+    /// The one lookahead prepare running, by `prepare_key`, and how to stop it (LOOK-12).
+    lookahead: Option<(String, CancellationToken)>,
     audio_in_flight: HashMap<String, SharedPrepare>,
     queue_refresh: Option<(u64, CancellationToken)>,
     next_timer_id: u64,
@@ -382,6 +386,7 @@ impl RadioEngine {
                 last_seen_bridge_error: None,
                 last_poll_at: None,
                 in_flight_prepares: HashMap::new(),
+                lookahead: None,
                 audio_in_flight: HashMap::new(),
                 queue_refresh: None,
                 next_timer_id: 0,
@@ -1552,17 +1557,33 @@ impl RadioEngine {
         });
     }
 
-    /// Reads the upcoming queue and prepares the next song's story ahead of time
-    /// (`pollQueueOnce`, LOOK-02..12). Errors are logged only (LOOK-16).
+    /// Reads the upcoming queue and prepares the next [`PREPARE_AHEAD`] songs' stories
+    /// ahead of time, one at a time (`pollQueueOnce`, LOOK-02..12). Errors are logged
+    /// only (LOOK-16).
     pub async fn poll_queue_once(self: &Arc<Self>) {
-        if self.lock().stopped {
-            return;
-        }
-        let Some(_guard) = InFlight::claim(&self.queue_poll_in_flight) else {
-            return;
-        };
-        if let Err(err) = self.poll_queue_body().await {
-            log_error("polling the queue", &err);
+        for _ in 0..PREPARE_AHEAD {
+            if self.lock().stopped {
+                return;
+            }
+            // Only reading the queue and deciding is exclusive: a poll that comes
+            // while a prepare runs can still stop it when the queue moved on.
+            let started = {
+                let Some(_guard) = InFlight::claim(&self.queue_poll_in_flight) else {
+                    return;
+                };
+                match self.poll_queue_body().await {
+                    Ok(Some(started)) => started,
+                    Ok(None) => return,
+                    Err(err) => {
+                        log_error("polling the queue", &err);
+                        return;
+                    }
+                }
+            };
+            // A prepared song moves on to the next one; a failure waits for the next poll.
+            if !self.finish_lookahead(started).await {
+                return;
+            }
         }
     }
 
@@ -1571,111 +1592,164 @@ impl RadioEngine {
         self.emit_locked(st);
     }
 
-    async fn poll_queue_body(self: &Arc<Self>) -> anyhow::Result<()> {
+    fn set_up_next_status(&self, st: &mut State, track: &SpotifyTrack, status: UpNextStatus) {
+        let same = st
+            .up_next
+            .as_ref()
+            .is_some_and(|u| u.track.id == track.id && u.status == status);
+        if !same {
+            self.set_up_next(
+                st,
+                Some(UpNextItem {
+                    track: track.clone(),
+                    status,
+                }),
+            );
+        }
+    }
+
+    /// The stored story a lookahead can use as it is (`None` when it needs research
+    /// or an upgrade), and whether it is ready to play (LOOK-06, LOOK-07).
+    fn lookahead_story(
+        &self,
+        track: &SpotifyTrack,
+        settings: &AppSettings,
+    ) -> anyhow::Result<(Option<BroadcastNote>, bool, bool)> {
+        let key = make_track_key(&track.artist, &track.name);
+        let existing = self.store.get_latest_broadcast_for_track(&key, settings.voice_id)?;
+        let needs_upgrade = has_auth(settings)
+            && existing
+                .as_ref()
+                .is_some_and(|n| n.source_mode == SourceMode::MinimalId);
+        let usable = existing.filter(|_| !needs_upgrade);
+        let ready = usable
+            .as_ref()
+            .is_some_and(|n| n.tier == StoryTier::C || self.is_audio_ready_for_voice(n, settings));
+        Ok((usable, ready, needs_upgrade))
+    }
+
+    /// Reads the queue, stops a lookahead the queue no longer needs, shows the next
+    /// song, and starts preparing the first of the next [`PREPARE_AHEAD`] songs that
+    /// isn't ready. `None` when there is nothing to start.
+    async fn poll_queue_body(self: &Arc<Self>) -> anyhow::Result<Option<StartedLookahead>> {
         let settings = self.settings()?;
         if !settings.spotify_queue_connected {
             let mut st = self.lock();
             if st.up_next.is_some() {
                 self.set_up_next(&mut st, None);
             }
-            return Ok(());
+            return Ok(None);
         }
 
         let queue = self.queue.fetch_upcoming(QUEUE_LOOKAHEAD).await.unwrap_or_default();
 
-        let (next_track, key, shared) = {
-            let mut st = self.lock();
-            if st.stopped {
-                return Ok(());
-            }
-            let active = st.live_key().map(str::to_string);
-            let Some(next_track) = queue
-                .into_iter()
-                .find(|t| Some(make_track_key(&t.artist, &t.name)) != active)
-            else {
-                if st.up_next.is_some() {
-                    self.set_up_next(&mut st, None);
-                }
-                return Ok(());
-            };
+        let active = self.lock().live_key().map(str::to_string);
+        let upcoming: Vec<SpotifyTrack> = queue
+            .into_iter()
+            .filter(|t| Some(make_track_key(&t.artist, &t.name)) != active)
+            .take(PREPARE_AHEAD)
+            .collect();
+        let mut stories = Vec::with_capacity(upcoming.len());
+        for track in &upcoming {
+            stories.push(self.lookahead_story(track, &settings)?);
+        }
 
-            let key = make_track_key(&next_track.artist, &next_track.name);
-            let existing = self.store.get_latest_broadcast_for_track(&key, settings.voice_id)?;
-            let needs_upgrade = has_auth(&settings)
-                && existing
-                    .as_ref()
-                    .is_some_and(|n| n.source_mode == SourceMode::MinimalId);
-            let usable = existing.clone().filter(|_| !needs_upgrade);
+        let mut st = self.lock();
+        if st.stopped {
+            return Ok(None);
+        }
 
-            let already_ready = usable.as_ref().is_some_and(|n| {
-                n.tier == StoryTier::C || self.is_audio_ready_for_voice(n, &settings)
-            });
-            let same = |st: &State, status: UpNextStatus| {
-                st.up_next
-                    .as_ref()
-                    .is_some_and(|u| u.track.id == next_track.id && u.status == status)
-            };
-            if already_ready {
-                if !same(&st, UpNextStatus::Ready) {
-                    self.set_up_next(
-                        &mut st,
-                        Some(UpNextItem {
-                            track: next_track,
-                            status: UpNextStatus::Ready,
-                        }),
-                    );
-                }
-                return Ok(());
+        // A song that left the next few, and isn't the one playing, isn't worth
+        // finishing (LOOK-12).
+        let wanted: Vec<String> = upcoming
+            .iter()
+            .map(|t| prepare_key(&make_track_key(&t.artist, &t.name), settings.voice_id))
+            .collect();
+        let live = active.as_deref().map(|k| prepare_key(k, settings.voice_id));
+        if let Some((key, cancel)) = &st.lookahead {
+            if !wanted.contains(key) && live.as_ref() != Some(key) {
+                cancel.cancel();
+                st.lookahead = None;
             }
-            if st
-                .in_flight_prepares
-                .contains_key(&prepare_key(&key, settings.voice_id))
-            {
-                if !same(&st, UpNextStatus::Preloading) {
-                    self.set_up_next(
-                        &mut st,
-                        Some(UpNextItem {
-                            track: next_track,
-                            status: UpNextStatus::Preloading,
-                        }),
-                    );
-                }
-                return Ok(());
-            }
-            self.set_up_next(
-                &mut st,
-                Some(UpNextItem {
-                    track: next_track.clone(),
-                    status: UpNextStatus::Preloading,
-                }),
-            );
+        }
 
-            let opts = PrepareOptions {
-                track: next_track.clone(),
-                recent_categories: st.recent_categories.clone(),
-                voice_id: settings.voice_id,
-                force_refresh: needs_upgrade,
-                mode: PrepareMode::Lookahead,
-                // Never aborted by skips (LOOK-12).
-                cancel: None,
-            };
-            let job = self
-                .clone()
-                .run_lookahead(usable, opts, settings.clone())
-                .boxed()
-                .shared();
-            st.in_flight_prepares
-                .insert(prepare_key(&key, settings.voice_id), job.clone());
-            tokio::spawn(job.clone());
-            (next_track, key, job)
+        let Some(next) = upcoming.first() else {
+            if st.up_next.is_some() {
+                self.set_up_next(&mut st, None);
+            }
+            return Ok(None);
         };
 
-        let result = shared.await;
+        // The first song that still needs work, in queue order.
+        let Some(i) = stories.iter().position(|(_, ready, _)| !ready) else {
+            self.set_up_next_status(&mut st, next, UpNextStatus::Ready);
+            return Ok(None);
+        };
+        let next_status = if i > 0 {
+            UpNextStatus::Ready
+        } else if st.in_flight_prepares.contains_key(&wanted[0]) {
+            UpNextStatus::Preloading
+        } else {
+            UpNextStatus::Queued
+        };
+        // One prepare at a time; a song prepared elsewhere (live) is left to it.
+        if st.lookahead.is_some() || st.in_flight_prepares.contains_key(&wanted[i]) {
+            self.set_up_next_status(&mut st, next, next_status);
+            return Ok(None);
+        }
+
+        let (usable, _, needs_upgrade) = stories.swap_remove(i);
+        let track = upcoming[i].clone();
+        let key = wanted[i].clone();
+        let cancel = CancellationToken::new();
+        let opts = PrepareOptions {
+            track: track.clone(),
+            recent_categories: st.recent_categories.clone(),
+            voice_id: settings.voice_id,
+            force_refresh: needs_upgrade,
+            mode: PrepareMode::Lookahead,
+            // Stopped only when the queue moves on, never by a skip (LOOK-12).
+            cancel: Some(cancel.clone()),
+        };
+        let job = self
+            .clone()
+            .run_lookahead(usable, opts, settings.clone(), cancel.clone())
+            .boxed()
+            .shared();
+        st.in_flight_prepares.insert(key.clone(), job.clone());
+        st.lookahead = Some((key.clone(), cancel.clone()));
+        tokio::spawn(job.clone());
+        let status = if i == 0 {
+            UpNextStatus::Preloading
+        } else {
+            next_status
+        };
+        self.set_up_next_status(&mut st, next, status);
+        Ok(Some(StartedLookahead {
+            track,
+            key,
+            job,
+            cancel,
+            settings,
+        }))
+    }
+
+    /// Waits for a lookahead and records how it went (LOOK-10, LOOK-11). True when
+    /// it prepared a story.
+    async fn finish_lookahead(&self, started: StartedLookahead) -> bool {
+        let StartedLookahead {
+            track,
+            key,
+            job,
+            cancel,
+            settings,
+        } = started;
+        let result = job.await;
         let mut st = self.lock();
         let still_up_next = st
             .up_next
             .as_ref()
-            .is_some_and(|u| make_track_key(&u.track.artist, &u.track.name) == key);
+            .is_some_and(|u| u.track.id == track.id);
         if !st.stopped && still_up_next {
             let status = match &result {
                 Ok(Some(note))
@@ -1685,20 +1759,18 @@ impl RadioEngine {
                 }
                 _ => UpNextStatus::Queued,
             };
-            self.set_up_next(
-                &mut st,
-                Some(UpNextItem {
-                    track: next_track,
-                    status,
-                }),
-            );
+            self.set_up_next_status(&mut st, &track, status);
         }
         if let Err(err) = &result {
-            log_error("lookahead", err);
+            if !cancel.is_cancelled() {
+                log_error("lookahead", err);
+            }
         }
-        st.in_flight_prepares
-            .remove(&prepare_key(&key, settings.voice_id));
-        Ok(())
+        st.in_flight_prepares.remove(&key);
+        if st.lookahead.as_ref().is_some_and(|(k, _)| *k == key) {
+            st.lookahead = None;
+        }
+        !st.stopped && !cancel.is_cancelled() && matches!(result, Ok(Some(_)))
     }
 
     async fn run_lookahead(
@@ -1706,6 +1778,7 @@ impl RadioEngine {
         usable: Option<BroadcastNote>,
         opts: PrepareOptions,
         settings: AppSettings,
+        cancel: CancellationToken,
     ) -> PrepareResult {
         let result: anyhow::Result<Option<BroadcastNote>> = async {
             let mut note = match usable {
@@ -1716,11 +1789,7 @@ impl RadioEngine {
             if is_speakable(note.tier) && !self.is_audio_ready_for_voice(&note, &settings) {
                 let synth = self
                     .tts
-                    .synthesize(
-                        &note.script,
-                        settings.voice_id,
-                        &CancellationToken::new(),
-                    )
+                    .synthesize(&note.script, settings.voice_id, &cancel)
                     .await?;
                 if let Some(synth) = synth {
                     note = BroadcastNote {
@@ -1737,6 +1806,16 @@ impl RadioEngine {
         .await;
         result.map_err(Arc::new)
     }
+}
+
+/// A lookahead prepare [`RadioEngine::poll_queue_body`] started, for
+/// [`RadioEngine::finish_lookahead`].
+struct StartedLookahead {
+    track: SpotifyTrack,
+    key: String,
+    job: SharedPrepare,
+    cancel: CancellationToken,
+    settings: AppSettings,
 }
 
 /// In-flight prepares are per song and voice: a story in one language never
@@ -1762,7 +1841,7 @@ fn placeholder_snapshot() -> RadioSnapshot {
             story_language: crate::types::StoryLanguage::En,
             auto_speak: true,
             ducking_enabled: true,
-            ducking_ratio: 0.8,
+            ducking_ratio: 0.6,
             duck_down_ms: 600,
             duck_up_ms: 800,
             has_fish_api_key: false,

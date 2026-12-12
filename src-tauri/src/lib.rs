@@ -237,14 +237,23 @@ pub fn run() {
     });
 }
 
-/// Downloads and installs a newer signed release, if there is one. The running
-/// app is untouched; the new version starts the next time the app is opened.
+/// Downloads and installs a newer signed release, if there is one: at launch, then
+/// every 6 hours, since closing the window doesn't quit the app. The running app is
+/// untouched; the new version starts the next time the app is opened. Once one is
+/// installed it stops checking, or it would install the same release again.
 #[cfg(not(debug_assertions))]
 async fn install_update_for_next_launch(app: tauri::AppHandle) {
     use tauri_plugin_updater::UpdaterExt;
-    let Ok(updater) = app.updater() else { return };
-    if let Ok(Some(update)) = updater.check().await {
-        let _ = update.download_and_install(|_, _| {}, || {}).await;
+    const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+    loop {
+        if let Ok(updater) = app.updater() {
+            if let Ok(Some(update)) = updater.check().await {
+                if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
+                    return;
+                }
+            }
+        }
+        tokio::time::sleep(CHECK_EVERY).await;
     }
 }
 

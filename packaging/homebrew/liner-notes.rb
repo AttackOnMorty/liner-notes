@@ -10,7 +10,7 @@ cask "liner-notes" do
   homepage "https://github.com/AttackOnMorty/liner-notes"
 
   auto_updates true
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "Liner Notes.app"
 

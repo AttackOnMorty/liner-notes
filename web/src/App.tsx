@@ -51,16 +51,6 @@ const loadSettingsModal = () =>
   import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal }));
 const SettingsModal = lazy(loadSettingsModal);
 
-const ONBOARDING_DISMISSED_KEY = "liner-notes:onboardingDismissed";
-
-function onboardingDismissed(): boolean {
-  try {
-    return window.localStorage.getItem(ONBOARDING_DISMISSED_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
 const PINNED_SVG = (
   <svg
     className="ll-pin-svg"
@@ -536,14 +526,15 @@ export function App() {
     );
   }, [loadSnapshotNow]);
 
-  // On launch, show the setup guide once if setup is incomplete and it was never dismissed.
+  // On launch, show the setup guide if setup is incomplete. It has no close button: it
+  // ends with Start listening, and the app can't do anything before that.
   useEffect(() => {
     if (!snapshot || onboardingCheckedRef.current) return;
     onboardingCheckedRef.current = true;
     const s = snapshot.settings;
     // The Spotify queue is optional, so it doesn't bring the guide back.
     const incomplete = !s.hasFishApiKey || !s.chatGptSignedIn;
-    if (incomplete && !onboardingDismissed()) setOnboardingStep("demo");
+    if (incomplete) setOnboardingStep("demo");
   }, [snapshot]);
 
   // macOS may ask about controlling Spotify on its own only once setup is done and the
@@ -553,14 +544,7 @@ export function App() {
     if (setupComplete && !onboardingStep) void allowSpotifyPrompt();
   }, [setupComplete, onboardingStep]);
 
-  const closeOnboarding = useCallback(() => {
-    try {
-      window.localStorage.setItem(ONBOARDING_DISMISSED_KEY, "true");
-    } catch {
-      // Ignore storage errors
-    }
-    setOnboardingStep(null);
-  }, []);
+  const closeOnboarding = useCallback(() => setOnboardingStep(null), []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -857,21 +841,16 @@ export function App() {
         <TooltipContent>{pinned ? "Kept on top" : "Keep on top"}</TooltipContent>
       </Tooltip>
       {!settingsOpen && !onboardingStep && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setSettingsOpen(true)}
-              onMouseEnter={() => void loadSettingsModal()}
-              onFocus={() => void loadSettingsModal()}
-              aria-label="Settings"
-            >
-              <Icon name="settings" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Settings</TooltipContent>
-        </Tooltip>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setSettingsOpen(true)}
+          onMouseEnter={() => void loadSettingsModal()}
+          onFocus={() => void loadSettingsModal()}
+          aria-label="Settings"
+        >
+          <Icon name="settings" />
+        </Button>
       )}
     </>
   );

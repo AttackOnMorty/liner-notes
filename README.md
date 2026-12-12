@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/6c92b8d1-49a2-4a16-ad62-7cf1ba34c727
 
 ## Features
 
-- **A story at the start of the song.** Liner Notes reads a short, true story about the track over its opening seconds. Songs coming up in your queue are researched ahead of time; any other song gets its story on the card, and **Hear** reads it.
+- **A story at the start of the song.** Liner Notes reads a short, true story about the track over its opening seconds. The next couple of songs Spotify will play are prepared ahead of time; if you jump to another song, its story appears on the card and **Hear** reads it.
 - **Every claim has a source.** Stories are researched with web search and kept only when the facts have working source links, which are on the card.
 - **The music makes room.** Spotify's volume dips while the story is read, then comes back up.
 - **Ask about the song.** Type a follow-up question and get a short answer.
@@ -26,8 +26,8 @@ https://github.com/user-attachments/assets/6c92b8d1-49a2-4a16-ad62-7cf1ba34c727
 
 - **macOS 13 or later**, with the Spotify desktop app. Spotify is the only music service supported.
 - **A ChatGPT account.** You sign in inside the app; research runs through that account.
-- **A Fish Audio API key** from [fish.audio](https://fish.audio). It voices the stories; see the [FAQ](#what-does-it-cost) for cost.
-- **Optional: Spotify Premium**, to have the songs in your queue researched before they play. See the [FAQ](#is-this-allowed-by-spotify).
+- **A Fish Audio API key** from [fish.audio](https://fish.audio). It voices the stories, and a free account is enough; see the [FAQ](#what-does-it-cost).
+- **Optional: Spotify Premium**, to have the next songs prepared before they play. See the [FAQ](#is-this-allowed-by-spotify).
 
 ## Install
 
@@ -64,7 +64,7 @@ There is no Liner Notes server and no analytics.
 
 ### What does it cost?
 
-Liner Notes is free, and research runs through your own ChatGPT account. The voice costs about **half a US cent per story**, roughly $4 per 1,000 stories: Fish Audio charges $15 per million bytes of text for its `s3-pro` voice ([pricing](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits), December 2026), and a story is about 250 bytes in English or Chinese. Each story is voiced once and then kept on your Mac.
+Usually nothing. Liner Notes is free, research runs through your own ChatGPT account, and the voice uses Fish Audio's free `s3-pro-free` model, which works on an account with no credit. Fish Audio offers it "under fair-use limits" without saying what they are ([pricing](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits), December 2026). If it turns a story down, Liner Notes voices it with the paid `s3-pro` model instead: about **half a US cent per story**, roughly $4 per 1,000, from your Fish Audio credit. Each story is voiced once and then kept on your Mac.
 
 ### Is this allowed by Spotify?
 

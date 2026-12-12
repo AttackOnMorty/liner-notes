@@ -2182,7 +2182,7 @@ dependencies = [
 
 [[package]]
 name = "liner-notes"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2",
  "liner-notes-core",
@@ -2192,11 +2192,12 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-updater",
+ "tokio",
 ]
 
 [[package]]
 name = "liner-notes-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",

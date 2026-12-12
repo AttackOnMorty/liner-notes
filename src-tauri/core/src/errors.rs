@@ -13,7 +13,8 @@ use crate::tts::TtsError;
 
 pub const SESSION_EXPIRED: &str = "Your ChatGPT sign-in has ended. Sign in again to keep finding stories.";
 pub const FISH_KEY_REJECTED: &str = "Fish Audio didn’t accept this key. Check it and paste it again.";
-pub const FISH_NO_CREDIT: &str = "Your Fish Audio account is out of credit. Top it up, then try again.";
+pub const FISH_NO_CREDIT: &str =
+    "Your free Fish Audio use has run out. Add credit to your Fish Audio account to keep hearing stories, at about half a US cent each.";
 pub const LOOKUP_FAILED: &str = "Couldn’t look up the story right now — try refreshing in a moment.";
 pub const VOICE_FAILED: &str = "Couldn’t prepare the voice for this story.";
 pub const NETWORK_FAILED: &str = "Couldn’t reach the network — check your connection and try again.";
@@ -64,13 +65,15 @@ pub fn friendly_message(raw: &str) -> &'static str {
     }
 }
 
-/// `toUserFriendlyError(err)`, after Fish Audio's key (401/403) and credit (402) failures.
+/// `toUserFriendlyError(err)`, after Fish Audio's key (401/403), credit (402) and busy
+/// (429) failures; a Fish 429 would otherwise read as a failed story lookup.
 pub fn friendly_error(err: &anyhow::Error) -> String {
     for cause in err.chain() {
         if let Some(TtsError::Http { status, .. }) = cause.downcast_ref::<TtsError>() {
             match status {
                 401 | 403 => return FISH_KEY_REJECTED.to_string(),
                 402 => return FISH_NO_CREDIT.to_string(),
+                429 => return VOICE_FAILED.to_string(),
                 _ => {}
             }
         }
@@ -131,6 +134,7 @@ mod tests {
         assert_eq!(friendly_error(&fish(401)), FISH_KEY_REJECTED);
         assert_eq!(friendly_error(&fish(403)), FISH_KEY_REJECTED);
         assert_eq!(friendly_error(&fish(402)), FISH_NO_CREDIT);
+        assert_eq!(friendly_error(&fish(429)), VOICE_FAILED);
         assert_eq!(friendly_error(&fish(500)), VOICE_FAILED);
     }
 

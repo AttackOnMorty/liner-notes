@@ -1,6 +1,6 @@
 [package]
 name = "liner-notes-core"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Liner Notes engine: playback detection, research, speech and storage"
 

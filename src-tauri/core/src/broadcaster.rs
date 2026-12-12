@@ -20,9 +20,9 @@ use crate::player::{AudioOut, PlayerBridge, PlayerReading};
 use crate::types::{DuckingPhase, DuckingStatus, PlayerState, SentenceTiming, SpotifyState};
 
 /// Default duck ratio, ramp-down and ramp-up times. The engine passes the
-/// user's settings; these are their defaults (`duckingRatio: 0.8`, was 0.65 until 2026-12-12;
+/// user's settings; these are their defaults (`duckingRatio: 0.6`, was 0.65, then briefly 0.8, until 2026-12-12;
 /// `duckDownMs: 600`, `duckUpMs: 800` in server/db.ts).
-pub const DEFAULT_DUCKING_RATIO: f64 = 0.8;
+pub const DEFAULT_DUCKING_RATIO: f64 = 0.6;
 pub const DEFAULT_DUCK_DOWN_MS: u64 = 600;
 pub const DEFAULT_DUCK_UP_MS: u64 = 800;
 
@@ -944,26 +944,26 @@ mod tests {
         );
         let all = phases.lock().unwrap().clone();
         assert_eq!(all[0].original_volume, Some(100.0));
-        assert_eq!(all[0].ducked_volume, Some(80.0));
+        assert_eq!(all[0].ducked_volume, Some(60.0));
         assert_eq!(all[1].speaking_note_id.as_deref(), Some("note-1"));
         assert_eq!(all[1].speaking_duration_sec, Some(3.0));
         assert_eq!(all[1].original_volume, Some(100.0));
         assert!(all[1].speaking_started_at_ms.is_some());
         assert!(!all[3].active);
 
-        // Duck: 600ms easeOut ramp ending on 80 (its last step lands at 350ms
+        // Duck: 600ms easeOut ramp ending on 60 (its last step lands at 400ms
         // once repeats are dropped), then a 90ms settle before the voice.
         let down: Vec<_> = player
             .sets()
             .into_iter()
             .filter(|(t, _)| *t < 600)
             .collect();
-        assert_eq!(*down.last().unwrap(), (350, 80));
+        assert_eq!(*down.last().unwrap(), (400, 60));
         assert_monotonic(&volumes(&down), false);
-        assert_eq!(audio.play_times(), vec![350 + 90]);
+        assert_eq!(audio.play_times(), vec![400 + 90]);
 
         // Restore: 130ms after the voice, an 800ms easeInOut ramp back to 100.
-        let voice_end = 350 + 90 + 3000;
+        let voice_end = 400 + 90 + 3000;
         let up = player.sets_after(voice_end);
         assert_eq!(up[0].0, voice_end + 130);
         assert_eq!(up.last().unwrap().1, 100);
@@ -1011,7 +1011,7 @@ mod tests {
         let (b, phases) = setup(&player, &audio);
 
         b.pre_duck_for_next_track(pre_duck_opts()).await;
-        assert_eq!(player.volume(), 80.0);
+        assert_eq!(player.volume(), 60.0);
         assert!(b.is_ducked_or_active());
         let pre_duck_sets = player.sets().len();
         let t0 = player.now_ms();
@@ -1037,7 +1037,7 @@ mod tests {
             Some(100.0),
             "keeps the true original"
         );
-        assert_eq!(player.sets_after(voice_end)[0], (voice_end + 130, 80));
+        assert_eq!(player.sets_after(voice_end)[0], (voice_end + 130, 60));
         assert_eq!(player.volume(), 100.0);
         assert!(!b.is_ducked_or_active());
     }
@@ -1049,11 +1049,11 @@ mod tests {
         let (b, phases) = setup(&player, &audio);
 
         b.pre_duck_for_next_track(pre_duck_opts()).await;
-        assert_eq!(player.now_ms(), 350);
-        assert_eq!(player.volume(), 80.0);
+        assert_eq!(player.now_ms(), 400);
+        assert_eq!(player.volume(), 60.0);
 
-        sleep(Duration::from_millis(4499 - 350)).await;
-        assert_eq!(player.volume(), 80.0, "still ducked just before 4.5s");
+        sleep(Duration::from_millis(4499 - 400)).await;
+        assert_eq!(player.volume(), 60.0, "still ducked just before 4.5s");
         assert!(b.is_ducked_or_active());
 
         sleep(Duration::from_millis(1000)).await;
@@ -1105,7 +1105,7 @@ mod tests {
             tokio::spawn(async move { b.broadcast_over_spotify(&voice(), opts()).await })
         };
         sleep(Duration::from_millis(2000)).await;
-        assert_eq!(player.volume(), 80.0);
+        assert_eq!(player.volume(), 60.0);
 
         b.stop_playback(STOP_FADE_MS).await;
         task.await.unwrap().unwrap();
@@ -1173,7 +1173,7 @@ mod tests {
 
         assert_eq!(audio.stops(), 1);
         assert_eq!(player.sets().len(), sets_before, "volume left down");
-        assert_eq!(player.volume(), 80.0);
+        assert_eq!(player.volume(), 60.0);
         assert!(b.is_ducked_or_active());
         assert_eq!(b.get_ducking_status().phase, DuckingPhase::Speaking);
 

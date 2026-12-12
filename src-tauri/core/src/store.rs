@@ -34,7 +34,7 @@ pub const DUCKING_RATIO_RANGE: (f64, f64) = (0.2, 1.0);
 const DEFAULT_STORY_LANGUAGE: StoryLanguage = StoryLanguage::En;
 const DEFAULT_DUCKING_ENABLED: bool = true;
 const DEFAULT_AUTO_SPEAK: bool = true;
-const DEFAULT_DUCKING_RATIO: f64 = 0.8;
+const DEFAULT_DUCKING_RATIO: f64 = 0.6;
 const DEFAULT_DUCK_DOWN_MS: u64 = 600;
 const DEFAULT_DUCK_UP_MS: u64 = 800;
 
@@ -657,7 +657,7 @@ mod tests {
 
         let initial = db.get_settings(&secrets).unwrap();
         assert_eq!(initial.voice_id, VoiceId::FishAdrian);
-        assert_eq!(initial.ducking_ratio, 0.8);
+        assert_eq!(initial.ducking_ratio, 0.6);
         assert!(initial.ducking_enabled);
         assert_eq!((initial.duck_down_ms, initial.duck_up_ms), (600, 800));
         assert!(!initial.chat_gpt_signed_in);
@@ -794,7 +794,7 @@ mod tests {
         assert!(s.ducking_enabled);
 
         db.set_setting(APP_SETTINGS_KEY, "not json").unwrap();
-        assert_eq!(db.get_settings(&secrets).unwrap().ducking_ratio, 0.8);
+        assert_eq!(db.get_settings(&secrets).unwrap().ducking_ratio, 0.6);
     }
 
     // Port of "returns the latest N chat messages in ascending chronological order".

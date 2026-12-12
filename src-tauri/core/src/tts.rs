@@ -16,6 +16,9 @@ use crate::types::{StoryLanguage, TtsEngine, TtsStatus, VoiceId};
 
 pub const FISH_TTS_URL: &str = "https://api.fish.audio/v1/tts";
 pub const FISH_MODEL: &str = "s3-pro";
+/// The same model at $0 under Fish Audio's fair-use limits, and it works on a $0
+/// balance. Tried first; a refusal (402 or 429) falls back to [`FISH_MODEL`].
+pub const FISH_FREE_MODEL: &str = "s3-pro-free";
 pub const FISH_MP3_KBPS: u32 = 128;
 pub const FISH_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -155,7 +158,8 @@ pub fn spoken_text(text: &str, language: StoryLanguage) -> String {
 
 /// `<voice>-<first 16 hex of sha256("s3-pro|<referenceId>|1.00|<spoken>")>.mp3`. The
 /// `1.00` is the speed, always 1 since the speed setting was removed; it stays in
-/// the hash so files voiced by v19 are still found.
+/// the hash so files voiced by v19 are still found. The free tier is the same
+/// model, so it keeps the `s3-pro` name here too.
 pub fn cache_filename(voice: VoiceId, spoken: &str) -> String {
     let reference_id = voice.fish_reference_id();
     let digest = Sha256::digest(format!("{FISH_MODEL}|{reference_id}|1.00|{spoken}"));
@@ -241,6 +245,27 @@ impl FishTts {
         spoken: &str,
         reference_id: &str,
     ) -> Result<Vec<u8>, TtsError> {
+        match self
+            .request_model(api_key, spoken, reference_id, FISH_FREE_MODEL)
+            .await
+        {
+            Err(TtsError::Http {
+                status: 402 | 429, ..
+            }) => {
+                self.request_model(api_key, spoken, reference_id, FISH_MODEL)
+                    .await
+            }
+            other => other,
+        }
+    }
+
+    async fn request_model(
+        &self,
+        api_key: &str,
+        spoken: &str,
+        reference_id: &str,
+        model: &str,
+    ) -> Result<Vec<u8>, TtsError> {
         let body = serde_json::to_vec(&FishRequest {
             text: spoken,
             reference_id,
@@ -254,7 +279,7 @@ impl FishTts {
             .post(&self.endpoint)
             .header("Authorization", format!("Bearer {api_key}"))
             .header("Content-Type", "application/json")
-            .header("model", FISH_MODEL)
+            .header("model", model)
             .body(body)
             .send()
             .await?;
@@ -417,7 +442,7 @@ mod tests {
         assert_eq!(req.target, "/v1/tts");
         assert_eq!(req.header("authorization"), Some("Bearer fish-key"));
         assert_eq!(req.header("content-type"), Some("application/json"));
-        assert_eq!(req.header("model"), Some("s3-pro"));
+        assert_eq!(req.header("model"), Some("s3-pro-free"));
         assert_eq!(req.header("latency"), None);
         assert_eq!(
             String::from_utf8(req.body.clone()).unwrap(),
@@ -498,6 +523,47 @@ mod tests {
             .await
             .unwrap()
             .is_none());
+    }
+
+    #[tokio::test]
+    async fn a_refused_free_request_is_retried_on_the_paid_model() {
+        for refused in [402, 429] {
+            let server = MockServer::start(move |req| {
+                if req.header("model") == Some("s3-pro-free") {
+                    Reply::text(refused, "fair use")
+                } else {
+                    Reply::bytes(200, "audio/mpeg", vec![7u8; 16_000])
+                }
+            })
+            .await;
+            let dir = tempfile::tempdir().unwrap();
+            let tts = fish(dir.path(), &server.url("/v1/tts"), Some("k"));
+            let synth = tts
+                .synthesize("Hi.", VoiceId::FishAdrian, &CancellationToken::new())
+                .await
+                .unwrap()
+                .unwrap();
+            let models: Vec<_> = server
+                .requests()
+                .iter()
+                .map(|r| r.header("model").unwrap().to_string())
+                .collect();
+            assert_eq!(models, ["s3-pro-free", "s3-pro"]);
+            assert_eq!(std::fs::read(&synth.mp3_path).unwrap().len(), 16_000);
+        }
+    }
+
+    #[tokio::test]
+    async fn other_free_failures_are_not_retried() {
+        let server = MockServer::start(|_| Reply::text(401, "bad key")).await;
+        let dir = tempfile::tempdir().unwrap();
+        let tts = fish(dir.path(), &server.url("/v1/tts"), Some("k"));
+        let err = tts
+            .synthesize("Hi.", VoiceId::FishAdrian, &CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, TtsError::Http { status: 401, .. }));
+        assert_eq!(server.requests().len(), 1);
     }
 
     #[tokio::test]

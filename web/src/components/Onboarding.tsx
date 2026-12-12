@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -268,14 +267,6 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
     };
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   // A new key has not been heard yet.
   useEffect(() => {
     if (!settings.hasFishApiKey) setFishVoiceOk(false);
@@ -474,11 +465,6 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
           <h2>{head.title}</h2>
         </CardTitle>
         {head.label && <CardDescription>{head.label}</CardDescription>}
-        <CardAction>
-          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close setup">
-            <Icon name="x" />
-          </Button>
-        </CardAction>
       </CardHeader>
 
       {/* Keyed by step, so each step opens at its top. */}
@@ -521,7 +507,7 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
 
         {step === "fish" && (
           <>
-            <p>Liner Notes reads each story aloud in a Fish Audio voice.</p>
+            <p>Liner Notes reads each story aloud in a Fish Audio voice. A free account is enough.</p>
             {/* A checklist: finished items change in place, so the next one never moves. */}
             <ol className="grid list-decimal gap-5 ps-5 marker:font-bold">
               <li>
@@ -719,9 +705,13 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
         {step === "done" &&
           (spotifyDone ? (
             <>
-              <p>When a song you’ve queued starts, the music dips and Liner Notes reads its story.</p>
               <p>
-                Songs you didn’t queue still get a story on the card — press <strong>Hear</strong> to listen.
+                Liner Notes prepares the next couple of songs Spotify will play. When one starts, the music dips and
+                its story is read.
+              </p>
+              <p>
+                If you jump to a song it hadn’t prepared, the story appears on the card — press <strong>Hear</strong>{" "}
+                to listen.
               </p>
             </>
           ) : (

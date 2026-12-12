@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/6c92b8d1-49a2-4a16-ad62-7cf1ba34c727
 
 ## 功能
 
-- **歌一开始就讲故事。** 在歌曲开头的几秒里，Liner Notes 会读一段关于这首歌的真实小故事。队列里接下来要放的歌会提前查好；其他歌的故事显示在卡片上，点 **Hear** 收听。
+- **歌一开始就讲故事。** 在歌曲开头的几秒里，Liner Notes 会读一段关于这首歌的真实小故事。Spotify 接下来要放的两首歌会提前准备好；如果你跳到别的歌，故事会显示在卡片上，点 **Hear** 收听。
 - **每句话都有出处。** 故事通过联网搜索整理，只保留有可用来源链接的事实，来源就列在卡片上。
 - **音乐自动让位。** 读故事时 Spotify 音量调低，读完再调回来。
 - **可以追问。** 对这首歌有问题，直接打字问，会得到简短的回答。
@@ -26,8 +26,8 @@ https://github.com/user-attachments/assets/6c92b8d1-49a2-4a16-ad62-7cf1ba34c727
 
 - **macOS 13 或更高版本**，以及 Spotify 桌面版。目前只支持 Spotify。
 - **一个 ChatGPT 账号。** 在 App 里登录，查资料用的是这个账号。
-- **一个 Fish Audio API key**，在 [fish.audio](https://fish.audio) 获取，用来朗读故事。费用见 [常见问题](#要花多少钱)。
-- **可选：Spotify Premium**，用来提前给播放队列里的歌准备故事。见 [常见问题](#spotify-允许这样用吗)。
+- **一个 Fish Audio API key**，在 [fish.audio](https://fish.audio) 获取，用来朗读故事，免费账号就够。见 [常见问题](#要花多少钱)。
+- **可选：Spotify Premium**，用来提前给接下来要放的歌准备故事。见 [常见问题](#spotify-允许这样用吗)。
 
 ## 安装
 
@@ -64,7 +64,7 @@ Liner Notes 没有自己的服务器，也不做任何数据统计。
 
 ### 要花多少钱？
 
-Liner Notes 本身免费，查资料用的是你自己的 ChatGPT 账号。朗读的费用是**每段故事约 0.5 美分**，1000 段大约 4 美元：Fish Audio 的 `s3-pro` 声音按文字量收费，每百万字节 15 美元（[定价](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits)，2026 年 12 月），一段故事不论中英文大约 250 字节。每段故事只合成一次，之后保存在你的 Mac 上。
+通常不花钱。Liner Notes 本身免费，查资料用的是你自己的 ChatGPT 账号，朗读用的是 Fish Audio 的免费模型 `s3-pro-free`，账户没有余额也能用。Fish Audio 说它"在合理使用范围内"免费，但没公布具体额度（[定价](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits)，2026 年 12 月）。如果免费模型拒绝了某段故事，Liner Notes 会改用付费的 `s3-pro` 合成：**每段约 0.5 美分**，1000 段大约 4 美元，从你的 Fish Audio 余额扣。每段故事只合成一次，之后保存在你的 Mac 上。
 
 ### Spotify 允许这样用吗？
 

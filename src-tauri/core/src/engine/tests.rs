@@ -448,7 +448,11 @@ async fn joining_an_in_flight_lookahead_shows_the_story_without_speaking() {
     assert!(s.research_progress.is_none());
     advance(3_000).await;
     assert_eq!(h.audio.play_count(), 0, "a story that lands mid-song stays on the card");
-    assert_eq!(h.queue.calls(), queue_calls + 1, "queue refreshed 1s after it landed");
+    assert_eq!(
+        h.queue.calls(),
+        queue_calls + 2,
+        "the finished lookahead reads the queue for the next song, and the queue is refreshed 1s after it landed"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -657,12 +661,12 @@ async fn speaking_into_a_ready_song_keeps_the_duck_otherwise_the_music_comes_bac
     h.ready_note(&t2, "h2-note", StoryTier::A);
     poll(&h, &e, playing(&t1, 0.5)).await;
     advance(1_000).await;
-    assert_eq!(h.player.volume(), 64.0, "ducked to 80 x 0.8");
+    assert_eq!(h.player.volume(), 48.0, "ducked to 80 x 0.6");
 
     poll(&h, &e, playing(&t2, 0.2)).await;
     advance(50).await;
     assert_eq!(h.audio.stops(), 1, "the first voice is cut");
-    assert_eq!(h.player.volume(), 64.0, "no jump back up between songs");
+    assert_eq!(h.player.volume(), 48.0, "no jump back up between songs");
     advance(200).await;
     assert_eq!(h.audio.play_count(), 2);
     advance(6_000).await;
@@ -692,11 +696,11 @@ async fn a_ready_song_skipped_before_it_speaks_gives_the_volume_back() {
     h.ready_note(&t2, "s2-note", StoryTier::A);
     poll(&h, &e, playing(&t1, 0.5)).await;
     advance(1_000).await;
-    assert_eq!(h.player.volume(), 64.0);
+    assert_eq!(h.player.volume(), 48.0);
 
     poll(&h, &e, playing(&t2, 0.2)).await;
     advance(10).await;
-    assert_eq!(h.player.volume(), 64.0, "duck handed over to the ready song");
+    assert_eq!(h.player.volume(), 48.0, "duck handed over to the ready song");
     poll(&h, &e, playing(&track("s3", "Not", "Ready"), 0.1)).await;
     advance(1_000).await;
     assert_eq!(h.player.volume(), 80.0);
@@ -1007,7 +1011,7 @@ async fn the_music_is_pre_ducked_1_6s_before_a_prepared_next_song() {
     assert!(h.player.volume_sets().is_empty());
     poll(&h, &e, playing(&t1, 208.5)).await; // 1.5s left
     advance(700).await;
-    assert_eq!(h.player.volume(), 64.0);
+    assert_eq!(h.player.volume(), 48.0);
     let sets = h.player.volume_sets().len();
     poll(&h, &e, playing(&t1, 209.0)).await;
     advance(100).await;
@@ -1191,38 +1195,85 @@ async fn without_spotify_queue_access_up_next_is_cleared() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn lookahead_prepares_only_the_first_queued_song_after_the_live_one() {
+async fn lookahead_prepares_the_next_two_songs_in_order() {
     let (h, e) = setup();
     let t1 = track("l1", "Live", "Song");
     let t2 = track("l2", "Next", "Song");
     let t3 = track("l3", "Later", "Song");
+    let t4 = track("l4", "Last", "Song");
     h.ready_note(&t1, "l1-note", StoryTier::C);
     poll(&h, &e, paused(&t1, 1.0)).await;
-    h.queue.set(vec![t1.clone(), t2.clone(), t3]);
+    h.queue.set(vec![t1.clone(), t2.clone(), t3, t4]);
     let emits = e.emit_count();
     e.poll_queue_once().await;
-    assert_eq!(h.queue.limits(), vec![QUEUE_LOOKAHEAD]);
+    assert_eq!(h.queue.limits(), vec![QUEUE_LOOKAHEAD; 2], "the queue is read again before each song");
     assert_eq!(QUEUE_LOOKAHEAD, 4);
+    assert_eq!(PREPARE_AHEAD, 2);
     let calls = h.research.calls();
-    assert_eq!(h.research.track_ids(), vec!["l2"]);
-    assert_eq!(calls[0].mode, PrepareMode::Lookahead);
-    assert!(calls[0].cancel.is_none(), "lookahead is never aborted (LOOK-12)");
+    assert_eq!(h.research.track_ids(), vec!["l2", "l3"], "one at a time, in queue order");
+    assert!(calls.iter().all(|c| c.mode == PrepareMode::Lookahead));
+    assert!(calls[0].cancel.is_some(), "stopped if the queue moves on (LOOK-12)");
     assert!(!calls[0].force_refresh);
-    assert_eq!(h.tts.calls().len(), 1, "voiced ahead of time");
+    assert_eq!(h.tts.calls().len(), 2, "voiced ahead of time");
     let up = snap(&e).up_next.unwrap();
     assert_eq!((up.track.id.as_str(), up.status), ("l2", UpNextStatus::Ready));
     assert!(e.emit_count() >= emits + 2, "preloading, then ready");
 
-    // Already ready: no work and no emit.
+    // Both ready: no work and no emit.
     let emits = e.emit_count();
     e.poll_queue_once().await;
-    assert_eq!(h.research.calls().len(), 1);
+    assert_eq!(h.research.calls().len(), 2);
     assert_eq!(e.emit_count(), emits);
 
     // Nothing queued but the live song: up next clears.
     h.queue.set(vec![t1]);
     e.poll_queue_once().await;
     assert!(snap(&e).up_next.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lookahead_the_queue_moved_past_is_stopped() {
+    let (h, e) = setup();
+    h.research.set_delay(Duration::from_millis(5_000));
+    h.queue.set(vec![track("old", "Old", "Playlist")]);
+    spawn_queue_poll(&e);
+    advance(10).await;
+    let old = h.research.calls()[0].cancel.clone().unwrap();
+
+    // Another playlist: the old song is no longer coming up.
+    h.queue.set(vec![track("new", "New", "Playlist")]);
+    spawn_queue_poll(&e);
+    advance(10).await;
+    assert!(old.is_cancelled());
+    assert_eq!(h.research.track_ids(), vec!["old", "new"], "the new song starts at once");
+    advance(5_100).await;
+    let up = snap(&e).up_next.unwrap();
+    assert_eq!((up.track.id.as_str(), up.status), ("new", UpNextStatus::Ready));
+    assert!(h
+        .store
+        .get_latest_broadcast_for_track(&key_of(&track("old", "Old", "Playlist")), VoiceId::FishAdrian)
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lookahead_for_the_song_now_playing_is_kept() {
+    let (h, e) = setup();
+    let t2 = track("k2", "Keep", "Me");
+    h.research.set_delay(Duration::from_millis(3_000));
+    h.queue.set(vec![t2.clone()]);
+    spawn_queue_poll(&e);
+    advance(10).await;
+    let cancel = h.research.calls()[0].cancel.clone().unwrap();
+
+    // The user skips to it; it leaves the queue but the card is waiting for it.
+    poll(&h, &e, playing(&t2, 0.5)).await;
+    h.queue.set(vec![track("k3", "After", "It")]);
+    spawn_queue_poll(&e);
+    advance(10).await;
+    assert!(!cancel.is_cancelled());
+    advance(3_100).await;
+    assert_eq!(snap(&e).current_note.unwrap().track_key, key_of(&t2));
 }
 
 #[tokio::test(start_paused = true)]
@@ -1291,6 +1342,7 @@ async fn lookahead_outcome_is_ready_or_queued() {
     h.queue.set(vec![track("o4", "Out", "Come")]);
     spawn_queue_poll(&e);
     advance(10).await;
+    h.secrets.delete_oauth_token(OAuthProvider::Spotify).unwrap();
     e.on_spotify_disconnected();
     advance(2_000).await;
     assert!(snap(&e).up_next.is_none());
