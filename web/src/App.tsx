@@ -1052,7 +1052,7 @@ export function App() {
             ) : currentNote ? (
               currentNote.tier === "C" ? (
                 <p className="text-muted-foreground">
-                  No liner notes for this pressing — just letting it spin.
+                  No story for this song.
                 </p>
               ) : (
                 <>
