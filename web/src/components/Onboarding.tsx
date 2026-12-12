@@ -122,7 +122,7 @@ function Done({ children }: { children: React.ReactNode }) {
 const SPOTIFY_ACCESS_KEY = "liner-notes:spotifyAccessAllowed";
 
 /** Whether Spotify access was granted when last seen. */
-export function spotifyAccessRemembered(): boolean {
+function spotifyAccessRemembered(): boolean {
   return window.localStorage.getItem(SPOTIFY_ACCESS_KEY) === "true";
 }
 
@@ -408,7 +408,8 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
     }
   };
 
-  // Every step is needed: without any one of them songs don't get a story read as they start.
+  // Every step is needed except the queue, which can wait (the button then reads Later):
+  // without it, a song gets its story read as it starts only once the story is ready.
   const stepDone =
     step === "chatgpt"
       ? chatGptDone
@@ -715,14 +716,26 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
           </>
         )}
 
-        {step === "done" && (
-          <>
-            <p>When a song you’ve queued starts, the music dips and Liner Notes reads its story.</p>
-            <p>
-              Songs you didn’t queue still get a story on the card — press <strong>Hear</strong> to listen.
-            </p>
-          </>
-        )}
+        {step === "done" &&
+          (spotifyDone ? (
+            <>
+              <p>When a song you’ve queued starts, the music dips and Liner Notes reads its story.</p>
+              <p>
+                Songs you didn’t queue still get a story on the card — press <strong>Hear</strong> to listen.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>
+                Each song gets a story on the card — press <strong>Hear</strong> to listen. Songs that already have
+                one are read as they start.
+              </p>
+              <p>
+                To have every queued song read as it starts, connect your Spotify queue later in{" "}
+                <strong>Settings</strong>.
+              </p>
+            </>
+          ))}
       </CardContent>
       </ScrollArea>
 
@@ -739,6 +752,10 @@ export function Onboarding({ snapshot, initialStep, onClose }: OnboardingProps) 
           <Button onClick={goNext}>Set up</Button>
         ) : step === "done" ? (
           <Button onClick={onClose}>Start listening</Button>
+        ) : step === "spotify" && !spotifyDone ? (
+          <Button variant="outline" onClick={goNext}>
+            Later
+          </Button>
         ) : (
           <Button variant={stepDone ? "default" : "outline"} disabled={!stepDone} onClick={goNext}>
             Next

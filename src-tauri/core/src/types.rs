@@ -172,6 +172,8 @@ pub struct ChatMessage {
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub voice_id: VoiceId,
+    /// Read a story aloud on its own at the start of a song; off, stories only go on the card.
+    pub auto_speak: bool,
     pub ducking_enabled: bool,
     pub ducking_ratio: f64,
     pub duck_down_ms: u64,
@@ -304,6 +306,7 @@ mod tests {
     fn serializes_with_the_ui_field_names() {
         let settings = AppSettings {
             voice_id: VoiceId::FishAdrian,
+            auto_speak: true,
             ducking_enabled: true,
             ducking_ratio: 0.6,
             duck_down_ms: 600,

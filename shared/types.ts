@@ -65,6 +65,8 @@ export interface ChatMessage {
 
 export interface AppSettings {
   voiceId: VoiceId;
+  /** Read a story aloud on its own at the start of a song; off, stories only go on the card. */
+  autoSpeak: boolean;
   duckingEnabled: boolean;
   duckingRatio: number;
   duckDownMs: number;

@@ -44,7 +44,7 @@ import {
 } from "./api";
 import { cleanDisplayMeta, formatClock, formatShortSourceLabel, trackSubtitle } from "./format";
 import { ClippedText } from "./components/ClippedText";
-import { Onboarding, spotifyAccessRemembered, type OnboardingStep } from "./components/Onboarding";
+import { Onboarding, type OnboardingStep } from "./components/Onboarding";
 
 const loadSettingsModal = () =>
   import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal }));
@@ -533,16 +533,14 @@ export function App() {
     if (!snapshot || onboardingCheckedRef.current) return;
     onboardingCheckedRef.current = true;
     const s = snapshot.settings;
-    const incomplete =
-      !s.hasFishApiKey || !s.chatGptSignedIn || !s.spotifyQueueConnected;
+    // The Spotify queue is optional, so it doesn't bring the guide back.
+    const incomplete = !s.hasFishApiKey || !s.chatGptSignedIn;
     if (incomplete && !onboardingDismissed()) setOnboardingStep("demo");
   }, [snapshot]);
 
   // macOS may ask about controlling Spotify on its own only once setup is done and the
   // guide is closed; until then the guide's Allow access step asks, with its reason beside it.
-  const setupComplete = Boolean(
-    snapshot?.settings.hasFishApiKey && snapshot.settings.chatGptSignedIn && snapshot.settings.spotifyQueueConnected
-  );
+  const setupComplete = Boolean(snapshot?.settings.hasFishApiKey && snapshot.settings.chatGptSignedIn);
   useEffect(() => {
     if (setupComplete && !onboardingStep) void allowSpotifyPrompt();
   }, [setupComplete, onboardingStep]);
@@ -674,18 +672,13 @@ export function App() {
     ducking,
     chatMessages,
   } = snapshot;
-  // Every account is needed for a story read as each song starts, so the card waits
-  // until setup is finished; the button resumes at the first missing step. Spotify
-  // access counts only for where to resume: it can be granted without this app knowing.
+  // ChatGPT and Fish are needed for any story, so the card waits until both are set;
+  // the button resumes at the first missing one. The Spotify queue is optional.
   const firstMissingStep: OnboardingStep | null = !settings.chatGptSignedIn
     ? "chatgpt"
     : !settings.hasFishApiKey
       ? "fish"
-      : !settings.spotifyQueueConnected
-        ? spotifyAccessRemembered()
-          ? "spotify"
-          : "spotifyAccess"
-        : null;
+      : null;
   const needsSetup = firstMissingStep !== null;
   const displayTrack = researchProgress?.track ?? currentNote?.track ?? null;
 
@@ -882,11 +875,7 @@ export function App() {
           <p>
             {firstMissingStep === "chatgpt"
               ? "Sign in with ChatGPT so Liner Notes can look up each song’s story."
-              : firstMissingStep === "fish"
-                ? "Connect Fish Audio so Liner Notes can read each story aloud."
-                : firstMissingStep === "spotifyAccess"
-                  ? "Allow Liner Notes to control Spotify so it can follow what’s playing."
-                  : "Connect your Spotify queue so each story is ready as the song starts."}
+              : "Connect Fish Audio so Liner Notes can read each story aloud."}
           </p>
         </CardContent>
         <CardFooter className="justify-end">

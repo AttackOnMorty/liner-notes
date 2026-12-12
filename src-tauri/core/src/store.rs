@@ -33,6 +33,7 @@ pub const DUCKING_RATIO_RANGE: (f64, f64) = (0.2, 1.0);
 
 const DEFAULT_VOICE_ID: VoiceId = VoiceId::FishAdrian;
 const DEFAULT_DUCKING_ENABLED: bool = true;
+const DEFAULT_AUTO_SPEAK: bool = true;
 const DEFAULT_DUCKING_RATIO: f64 = 0.65;
 const DEFAULT_DUCK_DOWN_MS: u64 = 600;
 const DEFAULT_DUCK_UP_MS: u64 = 800;
@@ -111,6 +112,7 @@ pub struct FactSheetRecord {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
     pub voice_id: Option<VoiceId>,
+    pub auto_speak: Option<bool>,
     pub ducking_enabled: Option<bool>,
     pub ducking_ratio: Option<f64>,
     pub duck_down_ms: Option<u64>,
@@ -257,6 +259,10 @@ impl Store {
 
         Ok(AppSettings {
             voice_id: stored_voice.unwrap_or(DEFAULT_VOICE_ID),
+            auto_speak: parsed
+                .get("autoSpeak")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(DEFAULT_AUTO_SPEAK),
             ducking_enabled: parsed
                 .get("duckingEnabled")
                 .and_then(|v| v.as_bool())
@@ -300,6 +306,7 @@ impl Store {
         }
         let persistable = serde_json::json!({
             "voiceId": patch.voice_id.unwrap_or(current.voice_id),
+            "autoSpeak": patch.auto_speak.unwrap_or(current.auto_speak),
             "duckingEnabled": patch.ducking_enabled.unwrap_or(current.ducking_enabled),
             "duckingRatio": clamp_ducking_ratio(patch.ducking_ratio.unwrap_or(current.ducking_ratio)),
             "duckDownMs": patch.duck_down_ms.unwrap_or(current.duck_down_ms),

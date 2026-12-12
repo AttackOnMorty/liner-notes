@@ -867,6 +867,9 @@ impl RadioEngine {
             return Ok(());
         }
         let settings = self.settings()?;
+        if !settings.auto_speak {
+            return Ok(());
+        }
         let Some(next_note) = self.store.get_latest_broadcast_for_track(&up_next_key)? else {
             return Ok(());
         };
@@ -1013,7 +1016,8 @@ impl RadioEngine {
             );
             let pos = st.spotify.position_sec;
             let within_window = !(dur > PRELOADED_MIN_DURATION_SEC && pos > dur * PRELOADED_WINDOW);
-            !c.is_mid_song_boot
+            settings.auto_speak
+                && !c.is_mid_song_boot
                 && !needs_fresh_research
                 && st.spotify.player_state == PlayerState::Playing
                 && within_window
@@ -1183,7 +1187,7 @@ impl RadioEngine {
                 tokio::spawn(async move { broadcaster.stop_playback(STOP_FADE_MS).await });
             }
         };
-        if st.spotify.player_state != PlayerState::Playing {
+        if !settings.auto_speak || st.spotify.player_state != PlayerState::Playing {
             return restore_if_ducked();
         }
         if st.live_key() != Some(note.track_key.as_str()) {
@@ -1716,6 +1720,7 @@ fn placeholder_snapshot() -> RadioSnapshot {
         },
         settings: AppSettings {
             voice_id: VoiceId::FishAdrian,
+            auto_speak: true,
             ducking_enabled: true,
             ducking_ratio: 0.65,
             duck_down_ms: 600,

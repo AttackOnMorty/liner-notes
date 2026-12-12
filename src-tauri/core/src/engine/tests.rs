@@ -1023,6 +1023,43 @@ async fn the_music_is_pre_ducked_1_6s_before_a_prepared_next_song() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn with_auto_speak_off_stories_only_go_on_the_card_until_hear_is_pressed() {
+    let (h, e) = setup();
+    let patch = crate::store::SettingsPatch {
+        auto_speak: Some(false),
+        ..Default::default()
+    };
+    h.store.update_settings(&patch, &*h.secrets).unwrap();
+    let t1 = track("e1", "End", "Of Song");
+    let t2 = track("e2", "Next", "Ready");
+    let note = h.ready_note(&t2, "e2-note", StoryTier::A);
+    ready_up_next(&h, &e, &t1, &t2).await;
+
+    // No pre-duck before the prepared next song.
+    poll(&h, &e, playing(&t1, 208.5)).await;
+    advance(700).await;
+    assert!(h.player.volume_sets().is_empty());
+
+    // The prepared song starts: its story goes on the card, unread.
+    poll(&h, &e, playing(&t2, 0.2)).await;
+    advance(1_000).await;
+    assert_eq!(snap(&e).current_note.unwrap().id, "e2-note");
+    assert_eq!(h.audio.play_count(), 0);
+
+    // Pressing play from the start doesn't read it either.
+    poll(&h, &e, paused(&t2, 0.0)).await;
+    poll(&h, &e, playing(&t2, 0.4)).await;
+    advance(1_000).await;
+    assert_eq!(h.audio.play_count(), 0);
+    assert!(h.player.volume_sets().is_empty());
+
+    // Hear still reads it.
+    tokio::spawn(e.clone().play_note_over_mac(note, None));
+    advance(1_000).await;
+    assert_eq!(h.audio.play_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn no_pre_duck_for_short_songs_silent_stories_or_missing_audio() {
     let t1 = track("e1", "End", "Of Song");
     let t2 = track("e2", "Next", "Song");
