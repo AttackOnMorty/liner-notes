@@ -1762,7 +1762,7 @@ fn placeholder_snapshot() -> RadioSnapshot {
             story_language: crate::types::StoryLanguage::En,
             auto_speak: true,
             ducking_enabled: true,
-            ducking_ratio: 0.65,
+            ducking_ratio: 0.8,
             duck_down_ms: 600,
             duck_up_ms: 800,
             has_fish_api_key: false,

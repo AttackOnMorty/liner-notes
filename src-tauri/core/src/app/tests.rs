@@ -111,7 +111,7 @@ async fn shutdown_gives_the_volume_back_and_stops_everything() {
     a.h.player.set(playing(&t, 0.5));
     a.core.start_polling();
     advance(1_000).await;
-    assert_eq!(a.h.player.volume(), 52.0);
+    assert_eq!(a.h.player.volume(), 64.0);
 
     a.core.shutdown().await;
     assert_eq!(a.h.player.volume(), 80.0);

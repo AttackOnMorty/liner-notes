@@ -657,12 +657,12 @@ async fn speaking_into_a_ready_song_keeps_the_duck_otherwise_the_music_comes_bac
     h.ready_note(&t2, "h2-note", StoryTier::A);
     poll(&h, &e, playing(&t1, 0.5)).await;
     advance(1_000).await;
-    assert_eq!(h.player.volume(), 52.0, "ducked to 80 x 0.65");
+    assert_eq!(h.player.volume(), 64.0, "ducked to 80 x 0.8");
 
     poll(&h, &e, playing(&t2, 0.2)).await;
     advance(50).await;
     assert_eq!(h.audio.stops(), 1, "the first voice is cut");
-    assert_eq!(h.player.volume(), 52.0, "no jump back up between songs");
+    assert_eq!(h.player.volume(), 64.0, "no jump back up between songs");
     advance(200).await;
     assert_eq!(h.audio.play_count(), 2);
     advance(6_000).await;
@@ -692,11 +692,11 @@ async fn a_ready_song_skipped_before_it_speaks_gives_the_volume_back() {
     h.ready_note(&t2, "s2-note", StoryTier::A);
     poll(&h, &e, playing(&t1, 0.5)).await;
     advance(1_000).await;
-    assert_eq!(h.player.volume(), 52.0);
+    assert_eq!(h.player.volume(), 64.0);
 
     poll(&h, &e, playing(&t2, 0.2)).await;
     advance(10).await;
-    assert_eq!(h.player.volume(), 52.0, "duck handed over to the ready song");
+    assert_eq!(h.player.volume(), 64.0, "duck handed over to the ready song");
     poll(&h, &e, playing(&track("s3", "Not", "Ready"), 0.1)).await;
     advance(1_000).await;
     assert_eq!(h.player.volume(), 80.0);
@@ -1007,7 +1007,7 @@ async fn the_music_is_pre_ducked_1_6s_before_a_prepared_next_song() {
     assert!(h.player.volume_sets().is_empty());
     poll(&h, &e, playing(&t1, 208.5)).await; // 1.5s left
     advance(700).await;
-    assert_eq!(h.player.volume(), 52.0);
+    assert_eq!(h.player.volume(), 64.0);
     let sets = h.player.volume_sets().len();
     poll(&h, &e, playing(&t1, 209.0)).await;
     advance(100).await;

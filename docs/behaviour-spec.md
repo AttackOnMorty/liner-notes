@@ -396,7 +396,7 @@ Added 2026-12-12. The UI text stays English.
   Test: `core/src/store.rs::store_chat_returns_latest_n_in_ascending_order` (ported from vitest T:237)
 - **STO-13** Settings keys: `app_settings` (JSON), `spotify_client_id`, `fish_api_key`, `chatgpt_dynamic_client_id`, `chatgpt_ext_agent_host_id` (`DB:285-305`, `DB:310`, `DB:341-351`, `CA:51-54`, `CA:70-71`, `CA:122`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens`; `core/src/glue.rs::token_store_keeps_secrets_in_the_secret_store_and_ids_in_settings`
-- **STO-14** Defaults: `storyLanguage "en"` (so `voiceId "fish_adrian"`; LANG-01 sets it at first launch), `autoSpeak true` (added 2026-12-12), `duckingEnabled true`, `duckingRatio 0.65`, `duckDownMs 600`, `duckUpMs 800` (`DB:37-49`).
+- **STO-14** Defaults: `storyLanguage "en"` (so `voiceId "fish_adrian"`; LANG-01 sets it at first launch), `autoSpeak true` (added 2026-12-12), `duckingEnabled true`, `duckingRatio 0.8` (0.65 until 2026-12-12), `duckDownMs 600`, `duckUpMs 800` (`DB:37-49`).
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens` (ported from vitest T:47)
 - **STO-15** Read settings: `voiceId` comes from `storyLanguage` (LANG-02); a stored `voiceId` and a stored `voiceSpeed` from v19 are ignored.
   Test: `core/src/store.rs::store_persists_settings_default_voice_and_tokens` (ported from vitest T:62-68)
