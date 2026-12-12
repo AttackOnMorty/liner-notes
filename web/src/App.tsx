@@ -715,7 +715,7 @@ export function App() {
   const handleChatSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const q = chatInput.trim();
-    if (!q || chatBusy) return;
+    if (!q || chatBusy || !currentNote || researchProgress) return;
     setChatInput("");
     setChatError(null);
     setPendingQuestion(q);
@@ -789,7 +789,8 @@ export function App() {
             onChange={(e) => setChatInput(e.target.value)}
             placeholder={placeholder}
             aria-label={placeholder}
-            disabled={chatBusy || !currentNote}
+            // While a new song loads, currentNote is still the previous song's story.
+            disabled={chatBusy || !currentNote || Boolean(researchProgress)}
           />
           {showThreadButton && qaTurnCount > 0 && chatInput.trim().length === 0 && (
             <InputGroupAddon align="inline-end">
@@ -804,7 +805,11 @@ export function App() {
           )}
           {chatInput.trim().length > 0 && (
             <InputGroupAddon align="inline-end">
-              <InputGroupButton type="submit" variant="default" disabled={chatBusy}>
+              <InputGroupButton
+                type="submit"
+                variant="default"
+                disabled={chatBusy || !currentNote || Boolean(researchProgress)}
+              >
                 Ask
               </InputGroupButton>
             </InputGroupAddon>
