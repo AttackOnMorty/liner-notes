@@ -2,8 +2,9 @@
 
 A small macOS window that tells you the story behind the song playing in Spotify, read aloud over the start of the track, like a late-night radio host.
 
-<!-- TODO: demo video -->
-> Demo video coming soon.
+https://github.com/user-attachments/assets/DEMO_VIDEO_ID
+
+<sub>Sound on. Spotify starts Beach House's "Space Song", the music dips while its story is read, then comes back up.</sub>
 
 Each story is researched with web search, kept only when it rests on facts with a working source link, and voiced with Fish Audio. While it is read, Spotify's volume dips and then comes back. Sources are on the card, so you can check every claim.
 
@@ -26,7 +27,11 @@ All three are needed: there is no offline voice and no other music service.
 
 ## Install
 
-Download the latest `.dmg` from [Releases](../../releases).
+```bash
+brew install --cask AttackOnMorty/tap/liner-notes
+```
+
+Or download the latest `.dmg` from [Releases](../../releases). The app updates itself.
 
 ## Setup
 
