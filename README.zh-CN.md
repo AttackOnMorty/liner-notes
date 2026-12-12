@@ -78,7 +78,7 @@ Liner Notes 没有自己的服务器，也不做任何数据统计。
 
 ### 要花多少钱？
 
-Liner Notes 本身免费。查资料用的是你自己的 ChatGPT 账号。Fish Audio 按朗读的文字量收费，一段故事大约 300 个字符，价格见 [Fish Audio 定价](https://fish.audio/pricing)。每段故事只合成一次，之后保存在你的 Mac 上。
+Liner Notes 本身免费，查资料用的是你自己的 ChatGPT 账号。朗读的费用是**每段故事约 0.5 美分**，1000 段大约 4 美元：Fish Audio 的 `s3-pro` 声音按文字量收费，每百万字节 15 美元（[定价](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits)，2026 年 12 月），一段故事不论中英文大约 250 字节。每段故事只合成一次，之后保存在你的 Mac 上。
 
 ### Spotify 允许这样用吗？
 

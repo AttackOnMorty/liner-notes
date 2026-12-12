@@ -78,7 +78,7 @@ There is no Liner Notes server and no analytics.
 
 ### What does it cost?
 
-Liner Notes is free. Research runs through your own ChatGPT account. Fish Audio charges by the amount of text spoken, and a story is about 300 characters; see [Fish Audio pricing](https://fish.audio/pricing). A story is voiced once and then kept on your Mac.
+Liner Notes is free, and research runs through your own ChatGPT account. The voice costs about **half a US cent per story**, roughly $4 per 1,000 stories: Fish Audio charges $15 per million bytes of text for its `s3-pro` voice ([pricing](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits), December 2026), and a story is about 250 bytes in English or Chinese. Each story is voiced once and then kept on your Mac.
 
 ### Is this allowed by Spotify?
 
